@@ -82,19 +82,21 @@ export function logo() {
 const icon = (name, cls = '') => '<svg class="' + cls + '"><use href="#' + name + '"/></svg>';
 export const relicCount = (mask) => [1, 2, 4].filter((i) => mask & i).length;
 export function stats(w, p, records) {
-  $('#stats').innerHTML = w.id
-    ? '<div id="hearts">' +
-      [0, 1, 2].map((n) => icon('heart', p.hp <= n ? 'lost' : '')).join('') +
-      '</div><div class="pill">' +
-      icon('coin') +
-      p.coins +
-      '<small>/ ' +
-      w.total +
-      '</small></div><div class="pill charm">◆ ' +
-      relicCount(p.relics) +
-      '<small>/ 3</small></div>'
-    : '<div class="pill">' +
+  const lives = '<div class="pill deaths" title="Doodgegaan">' + icon('skull') + p.deaths + '</div>';
+  $('#stats').innerHTML = !w.id
+    ? '<div class="pill">' +
       icon('key') +
-      [1, 2, 3].filter((n) => records[n]?.won).length +
-      '<small>/ 3</small></div>';
+      [1, 2, 3, 4, 5].filter((n) => records[n]?.won).length +
+      '<small>/ 5</small></div>'
+    : w.boss
+      ? lives
+      : lives +
+        '<div class="pill">' +
+        icon('coin') +
+        p.coins +
+        '<small>/ ' +
+        w.total +
+        '</small></div><div class="pill charm">◆ ' +
+        relicCount(p.relics) +
+        '<small>/ 3</small></div>';
 }

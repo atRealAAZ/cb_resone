@@ -1,3 +1,4 @@
+import { guardian, event } from './heights.js';
 import {
   PI,
   sin,
@@ -337,7 +338,10 @@ export function course(w) {
     jets(w, -1.45, 55.63, 0.38, 3.43, 1.2);
     enemy(w, 0, 58.5, 0.38, 2.06, 2.31);
     foundry(w);
-  } else bay(w);
+  } else if (w.night) bay(w);
+  else if (w.id === 4) mountain(w);
+  else eclipse(w);
+  if (w.id <= 3) refine(w);
   for (const a of w.items)
     if (a.type === 'coin')
       a.ride = w.floors.find((f) => f.travel && f.start < a.d && a.d < f.end && Math.abs(f.base - a.x) < 1.9);
@@ -350,13 +354,18 @@ export function course(w) {
 function layout(w, rows) {
   let last = w.floors.at(-1);
   for (const [a, b, x, y, width, kind, travel] of rows) {
-    const f = buildPlatform(w, x, a, b, y, width, kind, travel);
+    const precision =
+      w.id <= 3 &&
+      [89, 138, 157, 196, 214, 87, 116, 136, 172, 208, 74, 104, 150, 158, 195, 211, 219, 227].includes(a);
+    const f = buildPlatform(w, x, a, b, y, precision ? width * 0.862 : width, kind, travel);
+    if (f.travel) f.freq = 0.913 + (a % 7) * 0.09;
+    if (w.id <= 3 && [138, 172, 82].includes(a) && b - a < 13) f.fragile = true;
     if (last && a > last.end + 0.8) coin(w, (last.base + x) / 2, (last.end + a) / 2, Math.max(last.y, y) + 1.825);
     if (kind !== 'finish' && kind !== 'phase') coin(w, x, (a + b) / 2, y + 0.91);
     if (b - a >= 10) coin(w, x, b - 1.3, y + 0.92);
     last = f;
   }
-  finish(w, 0, 239, last.y);
+  finish(w, 0, w.goal, last.y);
 }
 // A second line of jumps leaves the main path, leads to treasure and rejoins it.
 function detour(w, x, d, y) {
@@ -364,7 +373,7 @@ function detour(w, x, d, y) {
   coin(w, x, d, y + 0.846);
 }
 function secret(w, number, x, d, y) {
-  buildPlatform(w, x, d - 1.61, d + 1.61, y, 2.46, w.night ? 'orbit' : w.hot ? 'lift' : 'turn');
+  buildPlatform(w, x, d - 1.61, d + 1.61, y, 2.26, w.night ? 'orbit' : w.hot ? 'lift' : 'turn');
   if (number === 2) {
     barrel(w, x, d, y);
     w.items.at(-1).number = number;
@@ -437,7 +446,7 @@ function valley(w) {
   creature(w, 'monkey', 0.58, 208, 0.41, 1.24);
   barrel(w, 0.26, 218, 0.57);
   spikes(w, 0.51, 226.6, 0.76, 1.88);
-  w.chase = { start: 192, speed: 4.34, front: null };
+  w.chase = { start: 192, speed: 5.283, front: null };
 }
 
 function foundry(w) {
@@ -482,7 +491,7 @@ function foundry(w) {
   crusher(w, 1.37, 202, 0.66, 'piston', 2.52);
   creature(w, 'furnace', -2.082, 213, 0.45, 0.86);
   saw(w, 223, 0.56);
-  w.chase = { start: 191, speed: 4.46, front: null };
+  w.chase = { start: 191, speed: 5.541, front: null };
 }
 function bay(w) {
   layout(w, [
@@ -533,4 +542,165 @@ function bay(w) {
   secret(w, 3, 2.75, 176, 2.02);
   detour(w, 3.8, 180.567, 1.912);
   creature(w, 'bat', 0, 190, 1.04, 2.38);
+}
+function refine(w) {
+  if (w.id === 1) {
+    crusher(w, 1.59, 108, 0.55, 'stone', 0.291);
+    spikes(w, 2.26, 183, 0.51, 1.83);
+    creature(w, 'bloom', 1.092, 216, 0.57, 0.386);
+  } else if (w.id === 2) {
+    crusher(w, 1.39, 130, 0.81, 'grab', 1.446);
+    jets(w, 2.101, 146, 0.51, 1.977, 0.333);
+    spikes(w, -1.996, 220, 0.56, 2.09);
+  } else {
+    event(w, 'bolt', -2.592, 91, 0.95, 0.31);
+    event(w, 'wind', -1, 142.3, 0.52, 3.56);
+    event(w, 'ray', 0, 183, 1.04, 1.34);
+  }
+}
+function mountain(w) {
+  layout(w, [
+    [-4, 12, 0, 0, 6.65, 'peak'],
+    [14, 22, 1.32, 0.39, 4.5, 'rope'],
+    [24, 33, -0.74, 0.61, 5.23, 'peak'],
+    [35.34, 41.81, -1.6, 0.933, 4, 'liftAir', 0.617],
+    [44, 56, 0, 0.72, 6.85, 'peak'],
+    [58, 68, 1.46, 1.19, 4.05, 'rope'],
+    [70.41, 81, -0.31, 1.13, 5.6, 'peak'],
+    [83.5, 91, -1.77, 0.91, 4, 'brittle'],
+    [93, 104, 0, 1.11, 6.65, 'peak'],
+    [106.38, 112, 1.56, 1.481, 3.79, 'liftAir', 0.81],
+    [114.18, 121, -0.59, 1.831, 4.3, 'ship', 1.29],
+    [123.61, 132, -1.638, 2.28, 4.13, 'peak'],
+    [134, 141, 0.141, 2.34, 4, 'liftAir', 1.293],
+    [143, 156, 0, 2, 6.83, 'peak'],
+    [158, 167, -1.134, 1.638, 4.43, 'rope'],
+    [169.5, 178, 1.1, 1.49, 4.36, 'brittle'],
+    [180, 187, 1.611, 1.731, 3.917, 'ship', 1.16],
+    [189.3, 202, 0, 1.47, 6.9, 'peak'],
+    [204, 211, -1.633, 1.82, 4.02, 'ship', 0.92],
+    [213, 223, 0.52, 1.89, 4.3, 'escape'],
+    [225, 233, 1.761, 2.24, 3.68, 'ship', 1.142],
+    [235.35, 244, -0.414, 2.08, 4.31, 'escape'],
+    [246, 252, -1.75, 2.21, 3.911, 'liftAir', 0.855],
+    [254.24, 269, 0, 2.427, 7, 'finish'],
+  ]);
+  for (const [d, y] of [
+    [48, 0.72],
+    [96, 1.11],
+    [148, 2],
+    [195, 1.47],
+  ])
+    marker(w, d, y);
+  for (const args of [
+    ['goat', 0, 8, 0, 2.3],
+    ['hawk', -0.741, 28, 0.61, 1.628],
+    ['sentry', -0.36, 76, 1.13, 2.281],
+    ['bellows', 0.1, 101, 1.11, 1.182],
+    ['hawk', -1.62, 128, 2.28, 1.393],
+    ['goat', 0.23, 153, 2, 2.1],
+    ['sentry', 1.165, 174, 1.49, 1.417],
+    ['hawk', 0.26, 217, 1.89, 1.561],
+    ['goat', -0.82, 241, 2.08, 1.39],
+  ])
+    guardian(w, ...args);
+  for (const args of [
+    ['wind', 1, 18, 0.39],
+    ['wheel', 0, 53, 0.72, 0.72],
+    ['wind', -1, 62, 1.19],
+    ['wheel', -0.31, 73, 1.13, 1.821],
+    ['wind', 1, 119, 1.831],
+    ['bolt', -2.259, 162, 1.638, 0.72],
+    ['bolt', 1.881, 172, 1.49, 2.19],
+    ['bolt', -1.376, 192, 1.47, 1.41],
+    ['wind', -1, 208, 1.82],
+    ['wheel', 0.52, 220, 1.89, 2.36],
+    ['bolt', -0.42, 238, 2.08, 0.64],
+  ])
+    event(w, ...args);
+  spikes(w, -1.163, 87, 0.91, 2.99);
+  barrel(w, -1.78, 4, 0);
+  barrel(w, 2.04, 146, 2);
+  barrel(w, -1.48, 199, 1.47);
+  secret(w, 1, 3.65, 29, 1.39);
+  secret(w, 2, 2.662, 128, 3.042);
+  secret(w, 3, -3.24, 175, 2.23);
+  detour(w, 2.47, 123.08, 2.11);
+  detour(w, -2.62, 179.58, 2.13);
+  w.chase = { start: 199, speed: 5.287, front: null };
+}
+function eclipse(w) {
+  layout(w, [
+    [-4, 13, 0, 0, 6.78, 'marble'],
+    [15.33, 22, -1.72, 0.389, 4.24, 'dial'],
+    [24.4, 33, 0.62, 0.56, 5.63, 'marble'],
+    [35.22, 43, 1.61, 0.91, 4.32, 'sun'],
+    [45.27, 57, 0, 0.82, 6.76, 'marble'],
+    [59.24, 68, -1.5, 0.62, 4.58, 'mirror'],
+    [70.46, 77, 0.61, 1.06, 4.32, 'dial', 0.899],
+    [79.12, 87, 1.714, 1.32, 4.151, 'moon'],
+    [89.44, 103, 0, 1.21, 6.67, 'marble'],
+    [105.41, 115, -1.397, 1.13, 4.291, 'brittle'],
+    [117.11, 124, 0.59, 0.57, 4.364, 'dial'],
+    [126.52, 135, 1.52, 0.392, 4.333, 'marble'],
+    [137.34, 144, -0.42, 0.59, 3.867, 'sun'],
+    [146.47, 158, 0, 0.72, 6.82, 'marble'],
+    [160.37, 167, -1.062, 1.24, 4.441, 'dial', 1.1],
+    [169.51, 178, 1.236, 1.416, 4.48, 'moon'],
+    [180.22, 188, 1.556, 1.056, 4.66, 'belt'],
+    [190.45, 197, -0.72, 0.991, 4.42, 'dial', 1.249],
+    [199, 212, 0, 1.21, 6.73, 'marble'],
+    [214.57, 222, -1.55, 1.51, 3.938, 'marble'],
+    [224.13, 231, 0.219, 1.851, 4.209, 'sun'],
+    [233.2, 242, 1.532, 2.158, 4.21, 'belt'],
+    [244.47, 251, -0.64, 2.493, 4.322, 'dial', 1.3],
+    [253.2, 261, -1.74, 2.936, 3.991, 'brittle'],
+    [263.36, 277, 0, 3.214, 7, 'finish'],
+  ]);
+  for (const [d, y] of [
+    [48, 0.82],
+    [94, 1.21],
+    [150, 0.72],
+    [203, 1.21],
+  ])
+    marker(w, d, y);
+  for (const args of [
+    ['sentry', 0, 9, 0, 2.45],
+    ['lion', 0.62, 28, 0.56, 1.67],
+    ['shade', -1.4, 64, 0.62, 1.354],
+    ['oracle', 0, 100, 1.21, 1.92],
+    ['lion', -1.1, 110, 1.13, 1.462],
+    ['shade', 1.36, 128.736, 0.392, 1.45],
+    ['sentry', 1.5, 184, 1.056, 1.83],
+    ['oracle', 0.12, 209, 1.21, 1.433],
+    ['lion', -1.61, 218, 1.51, 1.46],
+    ['shade', 1.55, 237, 2.158, 1.566],
+    ['sentry', -1.59, 257, 2.936, 1.371],
+  ])
+    guardian(w, ...args);
+  for (const args of [
+    ['ray', 0, 6, 0],
+    ['wall', 0, 53, 0.82, 1.79],
+    ['ray', -1.5, 66, 0.62, 2.73],
+    ['wall', 0, 91, 1.21, 2.641],
+    ['ray', -1.4, 112, 1.13, 0.97],
+    ['wall', 1.52, 130.921, 0.392, 1.467],
+    ['ray', 0, 155, 0.72, 1.44],
+    ['bolt', 1.51, 186, 1.056, 1.29],
+    ['wall', 0, 201, 1.21, 3.2],
+    ['ray', 1.53, 240, 2.158, 0.71],
+    ['wall', 0, 266, 3.214, 0.734],
+  ])
+    event(w, ...args);
+  for (const f of w.floors) if (f.kind === 'belt') f.belt = 1.36;
+  crusher(w, -1.24, 51, 0.82, 'stone', 0.51);
+  crusher(w, 1.58, 153, 0.72, 'stone', 1.16);
+  barrel(w, 2, 4, 0);
+  barrel(w, -2, 148, 0.72);
+  barrel(w, 2, 206, 1.21);
+  secret(w, 1, 2.896, 63, 1.499);
+  secret(w, 2, -2.76, 130, 1.34);
+  secret(w, 3, 2.81, 218, 2.227);
+  detour(w, -2.48, 125.23, 0.726);
+  detour(w, 2.759, 213.38, 1.573);
 }

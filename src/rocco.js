@@ -1,6 +1,8 @@
+import { crown } from './aurax.js';
 import * as T from 'three';
 import {
   PI,
+  min,
   max,
   abs,
   sin,
@@ -98,13 +100,15 @@ function paw(p, sign) {
   ball(m, 0xab4852, -sign * 0.102, -0.043, 0.096, 0.072, 0.089, 0.073);
   cyl(m, sole, 0, 0.065, 0, 0.112, 0.129, 0.09);
   hoop(m, gold, 0, 0.075, 0, 0.12, 0.016);
+  hoop(m, lemon, 0, 0.063, 0, 0.142, 0.014);
+  for (let i = 0; i < 3; i++) ball(m, gold, 0.104 * sign, -0.078, (i - 1) * 0.067, 0.023);
   bake(m);
   return m;
 }
 function limb(p, sign) {
-  const arm = group(p, sign * 0.282, 0.463, 0);
-  ball(arm, cream, 0, -0.132, 0, 0.14, 0.196, 0.14);
-  cyl(arm, white, 0, -0.25, 0, 0.146, 0.146, 0.099);
+  const arm = group(p, sign * 0.348, 0.469, 0);
+  ball(arm, cream, 0, -0.132, 0, 0.183, 0.218, 0.181);
+  cyl(arm, white, 0, -0.25, 0, 0.162, 0.163, 0.099);
   bake(arm);
   const elbow = group(arm, 0, -0.27, 0);
   stick(elbow, ash, [0, 0, 0], [0, -0.27, 0], 0.088, 0.101);
@@ -125,6 +129,7 @@ function limb(p, sign) {
   ball(foot, 0xbe5137, 0, -0.044, 0.196, 0.174, 0.095, 0.16);
   box(foot, gold, sign * 0.144, 0, 0.008, 0.047, 0.09, 0.11, 0.015);
   for (let i = 0; i < 2; i++) box(foot, cream, 0, 0.084 - i * 0.014, 0.08 + i * 0.065, 0.18, 0.025, 0.033, 0.011);
+  box(foot, gold, 0, -0.076, 0.318, 0.24, 0.024, 0.021);
   bake(foot);
   return { arm, elbow, thigh, knee, foot, sign };
 }
@@ -165,7 +170,7 @@ function face(p) {
     ball(eye, white, 0.019, -0.039, 0.109, 0.012);
     bake(eye);
     const brow = group(head, s * 0.184, 0.499, 0.424);
-    ball(brow, mask, 0, 0, 0, 0.168, 0.044, 0.05);
+    ball(brow, mask, 0, 0, 0, 0.193, 0.054, 0.051);
     bake(brow);
     brows.push(brow);
     ball(head, cream, s * 0.105, 0.15, 0.423, 0.172, 0.12, 0.116, 16);
@@ -185,7 +190,7 @@ function face(p) {
   ball(head, ink, 0, 0.225, 0.547, 0.105, 0.069, 0.069, 16);
   ball(head, 0x958da4, -0.024, 0.251, 0.6, 0.035, 0.012, 0.013);
   const smirk = group(head, 0, 0.057, 0.477);
-  smirk.rotation.z = 0.211;
+  smirk.rotation.z = 0.316;
   ball(smirk, ink, 0, 0, 0, 0.159, 0.052, 0.04);
   ball(smirk, white, 0.015, 0.008, 0.008, 0.131, 0.034, 0.04);
   bake(smirk);
@@ -232,9 +237,9 @@ export function raccoon(world) {
   profile(body, teal, 0, 0, 0, [
     [0, 0.013],
     [0.319, 0.043],
-    [0.298, 0.287],
-    [0.354, 0.45],
-    [0.262, 0.566],
+    [0.335, 0.287],
+    [0.425, 0.45],
+    [0.288, 0.566],
     [0, 0.611],
   ]).scale.z = 0.77;
   cyl(body, leather, 0, 0.106, 0, 0.324, 0.325, 0.098, 24).scale.z = 0.798;
@@ -290,12 +295,53 @@ export function raccoon(world) {
     star(dazed, lemon, 0.86 * cos(a), 0.105 * sin(a), 0.86 * sin(a), 0.158, 0.53);
   }
   bake(dazed, false);
-  let idleTime = 0,
+  const mirror = group(root),
+    regalia = crown(actor);
+  cyl(mirror, gold, 0, 0, 0, 0.316, 0.316, 0.076, 19).rotation.x = PI / 2;
+  for (const z of [-0.054, 0.054]) star(mirror, lemon, 0, 0, z, 0.243);
+  bake(mirror);
+  const bones = group(actor);
+  ball(bones, cream, 0, 1.707, 0, 0.469, 0.403, 0.396);
+  for (const d of [-1, 1]) {
+    ball(bones, ink, 0.17 * d, 1.777, 0.346, 0.113, 0.135, 0.071);
+    stick(bones, cream, [0.286 * d, 1.167, 0], [0.62 * d, 1.446, 0], 0.06);
+    stick(bones, cream, [0.62 * d, 1.446, 0], [0.543 * d, 1.85, 0], 0.047);
+    stick(bones, cream, [0.126 * d, 0.731, 0], [0.211 * d, 0.109, 0], 0.061);
+    for (let i = 0; i < 4; i++)
+      stick(bones, cream, [0, 0.786 + i * 0.1, 0], [d * (0.289 + i * 0.017), 0.841 + i * 0.1, 0], 0.031);
+    ball(bones, cream, 0.21 * d, 0.104, 0.096, 0.117, 0.086, 0.211);
+  }
+  stick(bones, cream, [0, 0.663, 0], [0, 1.412, 0], 0.067);
+  bake(bones, false);
+  const burnt = new T.MeshLambertMaterial({ color: 0x241d2c }),
+    stone = new T.MeshLambertMaterial({ color: 0x9891a1 }),
+    skin = [];
+  root.traverse((m) => {
+    if (m.isMesh && !eyes.includes(m.parent)) skin.push([m, m.material]);
+  });
+  const smoke = group(actor);
+  for (let i = 0; i < 7; i++) ball(smoke, 0x645668, 0, 0, 0, 0.1, 0.1, 0.1, 7);
+  const choices = [];
+  let gesture = 2,
+    oldBeat = 0;
+  let currentMask = null,
+    idleTime = 0,
     gust = 0,
     lookBack = 0;
   let phase = 0,
     s = 0;
-  function pose(t, dt, v, vy, ground, spin, squash, hurt, win, { id, flip, wind, stumble, falling, celebrate }) {
+  function pose(
+    t,
+    dt,
+    v,
+    vy,
+    ground,
+    spin,
+    squash,
+    hurt,
+    win,
+    { id, flip, wind, stumble, falling, celebrate, dead, perfect, alert },
+  ) {
     const air = ground ? 0 : 1,
       fall = clamp(-vy / 9, -1, 1),
       breath = sin(t * 3.3),
@@ -307,19 +353,31 @@ export function raccoon(world) {
       slide = clamp(s * 1.6, 0, 1);
     idleTime = ground && !win && !hurt && !spin && slide < 0.12 ? idleTime + dt : 0;
     gust = mix(gust, wind && !spin && !win ? 1 : 0, 1 - Math.exp(-dt * 9));
-    const beat = idleTime % 11.4;
+    const beat = idleTime % 3.82;
+    if (beat < oldBeat || (!oldBeat && beat > 0)) {
+      if (!choices.length) choices.push(0, 1, 2, 3, 4, 5, 6, 7);
+      gesture = choices.splice(Math.floor(Math.random() * choices.length), 1)[0];
+    }
+    oldBeat = beat;
     const accent = (when, len) => max(0, 1 - ((beat - when) / len) ** 2) ** 2;
-    const impatience = accent(4.44, 1.71),
-      defiance = accent(8.47, 1.63);
-    // If left waiting on the trail, turn to the camera and shake his head.
-    const look = id && ground && beat > 6.56 && beat < 9.78 ? 1 : 0;
+    const poseWeight = accent(2.16, 1.48);
+    const weight = (n) => (gesture === n ? poseWeight : 0);
+    const flex = weight(0),
+      brush = weight(1),
+      impatience = weight(3),
+      knuckles = weight(4),
+      winkAt = weight(5),
+      admire = weight(6),
+      fold = weight(7),
+      defiance = fold + winkAt;
+    const look = id && ground && beat > 1 && beat < 3.41 && gesture !== 3 ? 1 : 0;
     lookBack = mix(lookBack, look, 1 - Math.exp(-dt * 9));
     const jab = win && id === 1 ? abs(sin(celebrate * 6)) : 0;
     const bow = win && id === 3 ? sin(PI * clamp((celebrate - 0.53) / 1.54, 0, 1)) ** 2 : 0;
     const toss = win && id === 2 ? clamp((celebrate - 0.388) / 1.383, 0, 1) : 0;
     const recoil = clamp((hurt - 1.05) * 2.34, 0, 1),
       reeling = max(stumble, recoil);
-    const tip = max(accent(1.63, 0.786), gust * (0.87 + 0.111 * breath), bow);
+    const tip = max(weight(2), gust * (0.87 + 0.111 * breath), bow);
     // Rotate about the centre of mass while the collision capsule stays upright.
     const roll = flip / 0.669,
       angle = tau * (1 - roll * roll * (3 - 2 * roll)),
@@ -332,8 +390,9 @@ export function raccoon(world) {
     root.rotation.y = lookBack * PI + turn * tau * 2 + 0.266 * impatience + 0.413 * jab;
     root.rotation.z = win
       ? 0.084 * sin(t * 9)
-      : 0.061 * step * s + 0.379 * sin(t * 29) * reeling + 0.138 * impatience;
-    body.rotation.x = 0.24 * s - 0.082 + 0.066 * air + 0.04 * breath + 0.712 * bow - 0.13 * defiance + 0.295 * tuck;
+      : 0.091 * step * s + 0.379 * sin(t * 29) * reeling + 0.138 * impatience;
+    body.rotation.x =
+      0.197 * s - 0.137 + 0.066 * air + 0.04 * breath + 0.712 * bow - 0.13 * defiance + 0.295 * tuck - 0.126 * alert;
     body.rotation.y = step * 0.247 * s - 0.32 * defiance;
     head.rotation.x =
       -body.rotation.x * 0.74 + 0.06 * breath - 0.123 * air + 0.57 * bow - 0.194 * defiance + 0.193 * tip;
@@ -345,21 +404,29 @@ export function raccoon(world) {
     hat.rotation.set(
       0.02 + 0.057 * s * bounce + 0.208 * tip - 0.083 * air,
       tau * toss,
-      -0.096 - 0.043 * tip + 0.42 * reeling * sin(22 * t) + 0.079 * gust * sin(t * 12),
+      -0.18 - 0.043 * tip + 0.42 * reeling * sin(22 * t) + 0.079 * gust * sin(t * 12),
     );
-    smirk.rotation.z = 0.211 + 0.148 * defiance - 0.275 * reeling;
-    smirk.scale.set(1 + 0.213 * impatience - 0.49 * reeling, 1 + 0.74 * reeling, 1);
+    smirk.rotation.z = 0.316 + 0.148 * defiance - 0.275 * reeling;
+    smirk.scale.set(1.24 + 0.213 * impatience - 0.49 * reeling, 1 + 0.74 * reeling, 1);
     for (let i = 0; i < 2; i++) {
       const sign = i ? 1 : -1;
-      const wink = i ? 0 : max(accent(1.71, 0.21), win ? max(0, 1 - abs(celebrate - 1.866) * 6) : 0);
+      const wink = i ? 0 : max(winkAt * accent(2.22, 0.342), win ? max(0, 1 - abs(celebrate - 1.866) * 6) : 0);
       eyes[i].scale.y = 0.07 + 0.93 * (1 - wink) * clamp(abs((t % 3.61) - 2.11) * 19, 0, 1) * (1 - 0.364 * defiance);
-      brows[i].position.y = 0.499 + 0.064 * (i ? impatience : tip) + 0.038 * reeling;
+      brows[i].position.y = 0.499 + 0.064 * (i ? impatience : tip) + 0.038 * reeling + (i ? 0.088 : -0.044) * alert;
       brows[i].rotation.z = sign * (0.234 + 0.246 * defiance - 0.493 * reeling);
       ears[i].rotation.z =
         -sign *
-        (0.56 + 0.07 * breath + 0.214 * air + 0.177 * s * sin(phase * 2 + i) + 0.39 * accent(6.51 + 0.16 * i, 0.21));
+        (0.56 + 0.07 * breath + 0.214 * air + 0.177 * s * sin(phase * 2 + i) + 0.39 * accent(2.51 + 0.16 * i, 0.21));
       ears[i].rotation.x = -0.312 * gust + 0.132 * fall * air;
     }
+    mirror.visible = admire > 0.09;
+    mirror.scale.setScalar(min(1, admire * 3));
+    mirror.position.set(-0.483, 0.731, 0.786);
+    mirror.rotation.y = -0.462 + 0.436 * sin(t * 4);
+    head.rotation.y -= 0.749 * flex + 0.377 * admire;
+    head.rotation.z += 0.233 * winkAt;
+    head.rotation.x += 0.355 * admire - 0.212 * flex;
+    body.rotation.y += 0.364 * flex - 0.31 * brush;
     for (const { sign: d, arm, elbow, thigh, knee, foot } of limbs) {
       let walk = d * step,
         lift = max(0, d * cos(phase));
@@ -373,6 +440,27 @@ export function raccoon(world) {
       arm.rotation.z += d * (0.74 * impatience + 0.291 * defiance);
       elbow.rotation.x -= 1.411 * impatience;
       if (d > 0) foot.rotation.x -= impatience * 0.42 * abs(sin(t * 11));
+      arm.rotation.y = elbow.rotation.y = elbow.rotation.z = 0;
+      if (flex) {
+        arm.rotation.z = mix(arm.rotation.z, d * (d < 0 ? 1.63 : 0.774), flex);
+        elbow.rotation.z = d * (d < 0 ? 1.411 : -1.39) * flex;
+        elbow.rotation.x -= 0.351 * flex;
+      }
+      if (brush && d < 0) {
+        arm.rotation.x = mix(arm.rotation.x, -1.62, brush);
+        arm.rotation.y = brush * (0.65 + 0.397 * sin(beat * 16));
+        elbow.rotation.y = 1.177 * brush;
+      }
+      if (knuckles || fold) {
+        const f = knuckles + fold;
+        arm.rotation.x = mix(arm.rotation.x, -1.432 + fold * 0.21 * d, f);
+        elbow.rotation.y = -d * (1.546 * knuckles + 1.92 * fold);
+        elbow.rotation.x = mix(elbow.rotation.x, -0.336 + 0.214 * knuckles * sin(beat * 19), f);
+      }
+      if (admire && d < 0) {
+        arm.rotation.x = mix(arm.rotation.x, -1.351, admire);
+        elbow.rotation.x -= 0.81 * admire;
+      }
       if (air) {
         arm.rotation.z = d * (1.34 + 0.42 * fall - 0.927 * tuck);
         arm.rotation.x = -d * 0.68;
@@ -412,12 +500,118 @@ export function raccoon(world) {
       scarf[i].rotation.y = i === 0 ? -0.711 - 0.494 * gust : (0.18 + gust * 0.146) * cos(t * (6 + gust * 6) - i);
     }
     tail(t, s, air, spin > 0 ? 1 : 0);
+    if (win && id === 4) root.rotation.y += tau * clamp(celebrate / 1.351, 0, 1);
+    if (win && id === 5) {
+      root.rotation.z = 0.274 * sin(celebrate * 5);
+      limbs[0].arm.rotation.z = -1.52;
+      limbs[0].elbow.rotation.z = -1.467;
+    }
+    if (perfect) hat.rotation.z += 0.031 * sin(4 * t);
     dazed.visible = !!reeling;
     dazed.rotation.y = t * 8;
     root.visible = hurt < 0.01 || reeling > 0 || sin(t * 33) > -0.58;
     fx.visible = spin > 0;
     fx.rotation.y = turn * tau * 2;
     fx.scale.setScalar(0.7 + 0.4 * sin(PI * turn));
+    bones.visible = smoke.visible = regalia.visible = false;
+    hat.visible = true;
+    const type = dead?.type,
+      u = clamp((dead?.time || 0) / 1.55, 0, 1);
+    const mask =
+      (type === 'fire' || type === 'lava') && u > 0.128 ? burnt : type === 'magic' && u > 0.153 ? stone : null;
+    if (mask !== currentMask) {
+      for (const [m, source] of skin) m.material = mask || source;
+      currentMask = mask;
+    }
+    if (dead) {
+      const finish = clamp((u - 0.54) / 0.46, 0, 1);
+      actor.position.set(dead.x, dead.y, -dead.d);
+      actor.rotation.y = 0;
+      root.rotation.set(0, 0, 0);
+      mirror.visible = false;
+      for (const { sign, arm } of limbs) arm.rotation.z = sign * (1.833 + 0.576 * sin(t * 21));
+      if (type === 'pit') {
+        head.rotation.x = u < 0.31 ? 1.016 : -0.21;
+        head.rotation.y = 0;
+        actor.position.y -= finish ** 2 * 9;
+        for (const eye of eyes) eye.scale.y = 1.3;
+      } else if (type === 'wind') {
+        actor.position.x += u * u * 10;
+        actor.position.y += u * 3.351;
+        root.rotation.z = -u * 8;
+        limbs[0].arm.rotation.z = -2.867;
+        limbs[0].arm.rotation.x = -0.44;
+      } else if (type === 'crush') {
+        const f = clamp(u * 8, 0, 1) * (0.91 + 0.063 * sin(u * 28));
+        actor.scale.set(1 + f, 0.998 - f, 1 + f * 0.42);
+        hat.position.y += 0.654 * abs(sin(t * 12));
+      } else if (type === 'sea') {
+        actor.position.y -= 4.45 * u * u;
+        head.rotation.x = -0.5;
+        hat.position.y += max(0, 4.45 * u * u - 2.161);
+        for (const { arm, sign } of limbs) arm.rotation.z = sign * (0.34 + finish * 2.013);
+      } else if (type === 'electric') {
+        root.visible = sin(u * 23) > 0;
+        bones.visible = !root.visible;
+        actor.rotation.z = 0.099 * cos(t * 89);
+        ears.forEach((e) => (e.rotation.z = 0));
+      } else if (type === 'spike') {
+        const lift = 2.21 * sin(u * PI);
+        actor.position.y += lift - finish * finish * 6;
+        hat.position.y -= lift;
+        hat.position.y += finish * 4.44;
+      } else if (type === 'lava' || type === 'fire') {
+        if (type === 'lava') actor.position.y += sin(u * PI) * 2.276 - 4.19 * finish;
+        else {
+          eyes.forEach((e) => (e.scale.y = abs(cos(u * 11))));
+          actor.scale.y = 1 - 0.88 * finish;
+        }
+        smoke.visible = true;
+        smoke.children.forEach((v, i) => {
+          const a = (u * 2 + i / 7) % 1;
+          v.position.set(0.691 + 0.43 * sin(i), 1.382 + 2.661 * a, 0.115);
+          v.scale.setScalar(0.32 * sin(a * PI));
+        });
+      } else if (type === 'magic') {
+        actor.scale.setScalar(1 - 0.52 * min(1, u * 2.71));
+        root.visible = u < 0.56;
+        actor.rotation.z = finish * 0.72;
+      } else {
+        actor.rotation.y = 2 * tau * min(1, u / 0.633);
+        dazed.visible = !finish;
+        actor.rotation.x = finish * 1.59;
+        actor.position.y += 0.438 * finish;
+      }
+    }
+    if (id === 6 && win) {
+      const drop = clamp((celebrate - 1.11) / 1.062, 0, 1),
+        fling = clamp((celebrate - 3.1) / 0.878, 0, 1);
+      hat.visible = celebrate < 0.75 || celebrate > 3.64;
+      regalia.visible = celebrate < 4;
+      regalia.position.set(
+        fling * 5,
+        1.791 + 5 * (1 - drop) ** 2 + 0.083 * sin(celebrate * 5) + fling * 2.17,
+        0.169,
+      );
+      regalia.rotation.z = -0.143 - fling * 8;
+      if (celebrate > 2.05)
+        for (const { arm, sign } of limbs) {
+          arm.rotation.z = sign * (celebrate < 3.37 ? 2.16 : celebrate < 4.64 ? 0.493 : 0.317);
+          arm.rotation.x = celebrate < 4.64 ? -1.731 : sign * sin(celebrate * 9) * 0.709;
+        }
+      if (celebrate > 4.64) {
+        for (const { sign, thigh, knee } of limbs) {
+          thigh.rotation.x = sign * 0.71 * sin(celebrate * 9);
+          knee.rotation.x = 0.242 + 0.426 * max(0, sign * cos(celebrate * 9));
+        }
+        root.rotation.y = 0.266 * sin(celebrate * 9);
+      }
+      const tug = max(0, 1 - abs(celebrate - 4.193) * 2.65);
+      scarf[0].rotation.x -= 0.491 * tug;
+      scarf[0].rotation.y += 0.762 * tug;
+      limbs[0].arm.rotation.z -= 0.626 * tug;
+      head.rotation.z = 0.237 * sin(celebrate * 6);
+    }
   }
   return { actor, pose };
 }

@@ -1,3 +1,4 @@
+import { landing, newStage, vanes } from './heights.js';
 import * as T from 'three';
 import {
   PI,
@@ -400,6 +401,7 @@ function lamp(g, x, y, z) {
   glow(g, 0xffb332, x, y + 1.23, z, 0.96);
 }
 export function stage(w) {
+  if (w.id >= 4) return newStage(w);
   atmosphere(w);
   surroundings(w);
   if (w.id) {
@@ -502,7 +504,56 @@ function vista(hot) {
     660,
   );
 }
-export const names = ['Zonneplein', 'Palmvallei', 'Vonkfabriek', 'Maanlichtbaai'];
+export const names = [
+  'Zonneplein',
+  'Palmvallei',
+  'Vonkfabriek',
+  'Maanlichtbaai',
+  'Stormtoppen',
+  'Het Eclipspaleis',
+  'Keizer Aurax',
+];
+function lastVista(id) {
+  return texture(
+    (c, w, h) => {
+      const cloud = id === 4;
+      const bg = c.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, cloud ? '#2362da' : '#190529');
+      bg.addColorStop(0.63, cloud ? '#73daff' : '#dd2240');
+      bg.addColorStop(1, cloud ? '#ffeece' : '#f99121');
+      c.fillStyle = bg;
+      c.fillRect(0, 0, w, h);
+      const disk = (x, y, r, col) => {
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(x, y, r, 0, tau);
+        c.fill();
+      };
+      disk(w * 0.51, h * 0.322, 78, '#ffd748');
+      disk(w * 0.51, h * 0.322, 69, cloud ? '#fffbd9' : '#160820');
+      for (let i = 0; i < 13; i++) {
+        const x = (i * w) / 12,
+          y = h * (0.51 + 0.16 * cos(i * 4.156));
+        c.fillStyle = cloud ? '#426eb0' : '#3e1746';
+        c.fillRect(x - 18, y, 35, h);
+        c.fillStyle = cloud ? '#eb4a3e' : '#ffe499';
+        c.beginPath();
+        c.moveTo(x - 25, y);
+        c.lineTo(x, y - 48);
+        c.lineTo(x + 25, y);
+        c.fill();
+        if (cloud) disk(x, y + 143, 56, '#ecffff');
+        else for (let j = 0; j < 4; j++) c.fillRect(x - 4, y + 11 + 24 * j, 8, 11);
+      }
+      if (!cloud) {
+        c.fillStyle = '#220e32';
+        for (let j = 0; j < 7; j++) c.fillRect(w * 0.5 - 51 - j * 22, h * 0.61 + j * 33, 102 + 44 * j, 37);
+      }
+    },
+    414,
+    538,
+  );
+}
 function plaque(id, done) {
   return texture(
     (c, w, h) => {
@@ -525,7 +576,7 @@ function plaque(id, done) {
         c.lineWidth = size;
         c.stroke();
       }
-      c.fillStyle = id === 3 ? '#39236d' : hot ? '#71233b' : '#064852';
+      c.fillStyle = id >= 5 ? '#5c1741' : id === 4 ? '#205791' : id === 3 ? '#39236d' : hot ? '#71233b' : '#064852';
       c.fill();
       c.fillStyle = '#fff4c9';
       c.font = '86px Lilita';
@@ -555,7 +606,7 @@ export function gateway(w, id, x, z, done) {
   const c = night ? indigo : hot ? 0x593b5a : 0xbf7741,
     b = night ? 0x795ca9 : hot ? rust : 0xe6a953,
     rim = night ? orchid : hot ? flame : aqua;
-  poster(p, night ? midnightVista() : vista(hot), 0, 1.98, 0.095, 3.04, 3.92);
+  poster(p, id >= 4 ? lastVista(id) : night ? midnightVista() : vista(hot), 0, 1.98, 0.095, 3.04, 3.92);
   for (const s of [-1, 1]) {
     for (let j = 0; j < 4; j++) {
       box(g, j % 2 ? c : b, s * 1.921, 0.318 + j * 0.61, 0, 0.78, 0.599, 0.97, 0.07);
@@ -565,7 +616,15 @@ export function gateway(w, id, x, z, done) {
     box(g, ink, s * 1.464, 1.193, 0, 0.156, 2.4, 0.74);
     box(g, rim, s * 1.481, 1.21, 0.41, 0.094, 2.42, 0.09);
     for (let j = 0; j < 2; j++) box(g, j ? gold : c, s * 1.93, j * 2.15 + 0.159, 0, 1.015, 0.255, 1.158, 0.048);
-    if (night) {
+    if (id === 4) {
+      const prop = vanes(group(p, 1.927 * s, 1.351, 0.748), 0.25);
+      w.anim.push((t) => (prop.rotation.z = t * s * 1.59));
+    } else if (id >= 5) {
+      box(g, midnight, s * 1.961, 1.627, 0.565, 0.648, 2.911, 0.21);
+      for (let j = 0; j < 3; j++)
+        star(g, id === 5 ? light : hazard, s * 1.96, 0.679 + j * 0.729, 0.761, 0.319, 0.581, 8);
+      glow(g, 0xff4431, s * 1.96, 2, 0.81, 2);
+    } else if (night) {
       for (let j = 0; j < 3; j++) {
         const a = crystal(
           p,
@@ -622,6 +681,7 @@ export function gateway(w, id, x, z, done) {
     }
     dust.instanceMatrix.needsUpdate = true;
   });
+  return p;
 }
 function mosaic(g, x, y, z, r) {
   const p = group(g, x, y, z);
@@ -691,25 +751,30 @@ export function sunKey(g) {
 }
 
 // On the third return, each key travels from its own portal into a socket.
-function awakening(w) {
-  for (const id of [1, 2, 3]) {
+const portals = [
+  [1, -10.48, 5.47],
+  [2, -6.989, 8.925],
+  [3, -2.445, 10.673],
+  [6, 2.445, 10.673],
+  [4, 6.989, 8.925],
+  [5, 10.48, 5.47],
+];
+function awakening(w, records) {
+  for (const [id, x, d] of portals) {
+    if (!records[id]?.won || id === 6) continue;
     const g = group(w.root);
     sunKey(g);
     glow(g, 0xffcb22, 0, 0.16, 0, 2.46, 0.65);
     w.anim.push(() => {
-      if (w.finale === undefined) {
-        g.visible = false;
-        return;
-      }
-      const u = min(1, max(0, (w.finale - 0.236 * id) / 2.88));
-      const f = u * u * (3 - 2 * u),
+      const u = min(1, max(0, ((w.finale || 0) - 0.206 * id) / 2.88)),
+        f = u * u * (3 - 2 * u),
         arc = sin(PI * f),
-        a = (id - 2) * 1.253 - w.orrery.rotation.z;
+        a = ((id - 1) * tau) / 5 - w.orrery.rotation.z;
       g.visible = u > 0 && u < 1;
       g.position.set(
-        (id - 2) * 6.13 * (1 - f) + f * sin(a) * 1.296 + arc * sin((id * tau) / 3 + u * 5.25) * 1.442,
-        1.7 + (4.749 + cos(a) * 1.296) * f + arc * 1.41,
-        -6 - 4.72 * f + 5.733 * arc,
+        x * (1 - f) + f * sin(a) * 1.296 + arc * sin(id + u * 5.25) * 1.442,
+        1.7 + (5.143 + cos(a) * 1.296) * f + arc * 1.41,
+        -d - (12.4 - d) * f + 6 * arc,
       );
       g.rotation.set(0, 2 * tau * u, -0.481 * cos(u * tau));
       g.scale.setScalar(min(1, u * 7, (1 - u) * 7));
@@ -718,31 +783,65 @@ function awakening(w) {
 }
 export function plaza(w, records) {
   const g = group(w.root),
-    count = [1, 2, 3].filter((id) => records[id]?.won).length;
-  for (let i = -8; i <= 8; i++)
-    for (let j = -9; j <= 3; j++) {
-      box(g, pick([0xe3aa64, 0xecb977, 0xe5ac61, 0xf0bf82]), i * 1.28, -0.228, j * 1.22, 1.273, 0.451, 1.213, 0.049);
-    }
-  box(g, trunk, 0, -1.815, -3.874, 21, 2.781, 14.4);
+    count = [1, 2, 3, 4, 5].filter((id) => records[id]?.won).length;
+  w.open = !!(records[4]?.won && records[5]?.won);
+  w.gates = portals.filter(([id]) => id !== 6 || w.open);
+  for (let i = -10; i <= 10; i++)
+    for (let j = -10; j <= 3; j++)
+      box(g, pick([0xe3aa64, 0xecb977, 0xe5ac61, 0xf0bf82]), i * 1.28, -0.228, j * 1.22, 1.273, 0.451, 1.213);
+  box(g, trunk, 0, -1.815, -3.874, 27, 2.781, 18);
   mosaic(g, 0, 0, 0, 1.921);
-  for (const id of [1, 2, 3]) {
-    const x = (id - 2) * 6.13;
-    gateway(w, id, x, -7.411, records[id]?.won);
-    for (let i = 0; i < 6; i++) {
-      const f = 0.28 + 0.111 * i,
-        X = x * f,
-        Z = -1.979 - 0.753 * i;
-      cyl(g, 0xa96846, X, 0.011, Z, 0.364, 0.364, 0.016, 8);
-      cyl(g, records[id]?.won ? light : 0xffda86, X, 0.025, Z, 0.299, 0.299, 0.017, 8);
-      box(g, [teal, rust, amethyst][id - 1], X, 0.041, Z, 0.238, 0.018, 0.238).rotation.y = PI / 4;
+  for (const [id, x, d] of portals) {
+    if (id === 6 && !w.open) {
+      box(g, midnight, x, 2.259, -d, 4.27, 5.29, 1.178, 0.15);
+      for (const side of sides) {
+        const sx = x + side * 1.883;
+        box(g, bronze, sx, 2.351, -d + 0.591, 0.359, 4.817, 0.391);
+        for (const y of [0.269, 4.482]) box(g, gold, sx, y, -d + 0.694, 0.533, 0.31, 0.455, 0.072);
+        for (const y of [1, 2.33, 3.664]) box(g, teal, sx, y, -d + 0.802, 0.21, 0.21, 0.054).rotation.z = PI / 4;
+        box(g, gold, x, 2.369 + side * 2.347, -d + 0.579, 4.227, 0.179, 0.291);
+      }
+      const seal = bake(cog(w.root, x, 2.397, -d + 0.634, 1.683, gold));
+      w.anim.push((t) => (seal.rotation.z = t * 0.133));
+      disc(g, ink, x, 2.37, -d + 0.855, 1.28, 0.389);
+      ring(g, gold, x, 2.75, -d + 1.079, 0.423, 0.112);
+      box(g, gold, x, 2.201, -d + 1.127, 1.133, 0.828, 0.216, 0.147);
+      disc(g, ink, x, 2.281, -d + 1.252, 0.144, 0.072);
+      box(g, ink, x, 2.14, -d + 1.278, 0.14, 0.29, 0.076);
+      for (const a of sides) {
+        disc(g, bronze, x + a * 0.444, 1.563, -d + 1.11, 0.211, 0.156);
+        disc(g, records[a === 1 ? 5 : 4]?.won ? light : 0xf23a52, x + a * 0.444, 1.563, -d + 1.21, 0.153, 0.104);
+      }
+      continue;
     }
-    if (records[id]?.won) glow(g, 0xffd12b, x, 3.54, -6.27, 3.423, 0.49);
+    const gate = gateway(w, id, x, -d, records[id]?.won);
+    gate.rotation.y = -x * 0.063;
+    gate.scale.setScalar(0.892);
+    for (let i = 0; i < 7; i++) {
+      const f = 0.23 + i * 0.105,
+        X = x * f,
+        Z = -d * f;
+      cyl(g, 0xa96846, X, 0.011, Z, 0.316, 0.316, 0.016, 8);
+      cyl(g, records[id]?.won ? light : 0xffda86, X, 0.025, Z, 0.269, 0.269, 0.017, 8);
+      box(g, [teal, rust, amethyst, 0x3371b2, 0xae1440, ink][id - 1], X, 0.041, Z, 0.221, 0.018, 0.221).rotation.y =
+        PI / 4;
+    }
+    if (records[id]?.won) glow(g, 0xffd12b, x, 3.54, -d + 1.1, 3.423, 0.49);
+    if (records[id]?.perfect) star(g, light, x, 4.51, -d + 0.931, 0.39, 0.61, 6);
   }
-  // Solar orrery. Three individual, keyed sockets light up in any order.
-  const hub = group(w.root, 0, 6.449, -11.43);
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 4; j++)
+      box(g, j % 2 ? teal : bronze, s * 11.52, 0.33 * j, -8.84 - j * 0.594, 4, 0.91, 0.846);
+    falls(w, s * 8.98, -10.628, 6.592, 1.12);
+    const sentry = group(w.root, s * 9.267, 1.51, -7.849);
+    idol(sentry, 0, 0, 0, 1.416);
+    bake(sentry);
+    w.anim.push((t) => (sentry.rotation.y = -s * 0.69 + 0.147 * sin(t + count)));
+  }
+  const hub = group(w.root, 0, 6.91, -13.064);
   w.orrery = hub;
   hub.scale.setScalar(0.85);
-  if (count === 3) awakening(w);
+  if (count >= 3) awakening(w, records);
   disc(hub, midnight, 0, 0, 0, 2.041, 0.51, 40);
   ring(hub, bronze, 0, 0, 0.261, 1.91, 0.158, 44);
   ring(hub, gold, 0, 0, 0.33, 1.584, 0.058, 44);
@@ -753,8 +852,8 @@ export function plaza(w, records) {
     ray.rotation.z = a;
     cyl(ray, i % 2 ? lemon : gold, 0, 2.32, 0, 0.028, 0.25, i % 2 ? 0.831 : 1.291, 4);
   }
-  for (const id of [1, 2, 3]) {
-    const a = (id - 2) * 1.253,
+  for (const id of [1, 2, 3, 4, 5]) {
+    const a = ((id - 1) * tau) / 5,
       x = 1.376 * sin(a),
       y = 1.376 * cos(a);
     disc(hub, bronze, x, y, 0.412, 0.322, 0.117, 12);
@@ -765,8 +864,8 @@ export function plaza(w, records) {
     }
   }
   const sun = group(hub);
-  star(sun, count === 3 ? light : gold, 0, 0, 0.447, 1.15, 0.629, 10);
-  disc(sun, count === 3 ? gold : bronze, 0, 0, 0.541, 0.492, 0.106, 20);
+  star(sun, count === 5 ? light : gold, 0, 0, 0.447, 1.15, 0.629, 10);
+  disc(sun, count === 5 ? gold : bronze, 0, 0, 0.541, 0.492, 0.106, 20);
   star(sun, lemon, 0, 0, 0.622, 0.377, 0.481, 4);
   bake(sun);
   bake(hub, false);
@@ -775,25 +874,25 @@ export function plaza(w, records) {
     rotor.rotation.z = t * (0.087 + 0.136 * count);
     sun.rotation.z = -t * (0.09 + 0.175 * count);
     halo.scale.setScalar(2.42 + count * 0.822 + 0.277 * sin(t * 3));
-    hub.position.y = 6.449 + 0.066 * sin(t * 2);
+    hub.position.y = 6.91 + 0.066 * sin(t * 2);
   });
   for (const s of sides) {
     for (let j = 0; j < 3; j++) {
-      const x = s * (3.46 + j * 2.63),
+      const x = s * (4.89 + j * 2.83),
         h = 7.21 - j * 1.32;
-      box(g, 0xaa6642, x, h * 0.5 - 1.6, -11.16, 2.486, h + 3, 2.41, 0.148);
-      box(g, 0xf6c776, x, h, -11.16, 2.652, 0.27, 2.611, 0.073);
-      box(g, teal, x, h - 0.426, -11.16, 2.55, 0.411, 2.47);
+      box(g, 0xaa6642, x, h * 0.5 - 1.6, -13.872, 2.486, h + 3, 2.41, 0.148);
+      box(g, 0xf6c776, x, h, -13.872, 2.652, 0.27, 2.611, 0.073);
+      box(g, teal, x, h - 0.426, -13.872, 2.55, 0.411, 2.47);
       if (j !== 1) bush(g, x, h + 0.048, -11.19, 0.998, true);
     }
-    falls(w, s * 3.13, -9.769, 8.981, 0.917);
-    idol(g, s * 3.025, 0, -6.535, 1.118);
-    lamp(g, s * 3.111, 0.031, -5.491);
-    palm(g, s * 9.24, 0, -5.128, 1.32, -1.014 * s);
-    palm(g, s * 6.118, -0.324, 0.16, 1.12, s * 0.993);
+    falls(w, s * 4.81, -12.292, 8.981, 0.917);
+    idol(g, s * 13.4, 0, -5.785, 1.118);
+    lamp(g, s * 12.361, 0.031, -3.941);
+    palm(g, s * 14.72, 0, -5.128, 1.32, -1.014 * s);
+    palm(g, s * 12.61, -0.324, 0.16, 1.12, s * 0.993);
     for (let j = 0; j < 16; j++) {
       const z = rand(-5.4, 2.35),
-        x = s * (5.755 - 0.56 * z + rand(0.173, 1.299));
+        x = s * (12.74 - 0.32 * z + rand(0.173, 1.299));
       bush(g, x, 0, z, rand(0.913, 1.92), j % 3 === 0);
       shadow(g, x, 0, z, 2.47);
     }
@@ -813,6 +912,12 @@ export function buildPlatform(w, x, start, end, y, width, kind = 'stone', travel
     hot = w.hot;
   const floor = { g, x, start, end, y, width, travel, kind, base: x };
   w.floors.push(floor);
+  if (w.id >= 4) {
+    g.userData.range = (start + end) / 2;
+    landing(floor, w);
+    if (kind === 'finish') mosaic(g, 0, 0.03, 0, 1.661);
+    return floor;
+  }
   const half = width / 2,
     L = length / 2;
   if (kind === 'turn' || kind === 'orbit') wheel(w, floor);
