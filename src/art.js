@@ -1,6 +1,5 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const { sin, cos, PI, abs, max, min, sqrt } = Math,
   tau = 2 * PI;
@@ -18,8 +17,15 @@ export function put(parent, obj, x = 0, y = 0, z = 0) {
   obj.position.set(x, y, z);
   return obj;
 }
+// Object3D normally propagates world transforms even through hidden subtrees.
+// Culled segments will be updated on the first frame they become visible.
+class SceneGroup extends T.Group {
+  updateMatrixWorld(force) {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
 export function group(p, x, y, z) {
-  return put(p, new T.Group(), x, y, z);
+  return put(p, new SceneGroup(), x, y, z);
 }
 const shapes = new Map(),
   paint = new Map();
@@ -32,8 +38,10 @@ export function mat(c) {
   if (!paint.has(c)) paint.set(c, new T.MeshLambertMaterial({ color: c }));
   return paint.get(c);
 }
+const lights = new Map();
 export function lit(color) {
-  return new T.MeshBasicMaterial({ color });
+  if (!lights.has(color)) lights.set(color, new T.MeshBasicMaterial({ color }));
+  return lights.get(color);
 }
 export function mesh(p, g, c, x, y, z) {
   const m = put(p, new T.Mesh(g, mat(c)), x, y, z);
@@ -151,10 +159,13 @@ export function star(p, c, x, y, z, r, inner = 0.55, count = 5) {
 const batchMat = new T.MeshLambertMaterial({ vertexColors: true });
 const flatMat = new T.MeshBasicMaterial({ vertexColors: true });
 export function bake(root, shadow = true, receive = true, flat = false) {
+  // Write directly into a single buffer. Cloning thousands of intermediate
+  // geometries during a level transition used to dominate the load time.
   root.updateWorldMatrix(true, true);
-  const inv = root.matrixWorld.clone().invert(),
-    list = [],
-    old = [];
+  const inverse = root.matrixWorld.clone().invert(),
+    parts = [];
+  let count = 0,
+    indices = 0;
   root.traverse((m) => {
     if (
       !m.isMesh ||
@@ -163,25 +174,49 @@ export function bake(root, shadow = true, receive = true, flat = false) {
       m.material.vertexColors
     )
       return;
-    const g = m.geometry.clone();
-    if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
-    g.deleteAttribute('uv');
-    g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, m.matrixWorld));
-    const a = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < a.length; i += 3) m.material.color.toArray(a, i);
-    g.setAttribute('color', new T.BufferAttribute(a, 3));
-    list.push(g);
-    old.push(m);
+    const g = m.geometry;
+    parts.push(m);
+    count += g.attributes.position.count;
+    indices += g.index?.count ?? g.attributes.position.count;
   });
-  if (list.length) {
-    const geom = mergeGeometries(list);
-    geom.userData.transient = true;
-    const obj = mesh(root, geom, flat ? flatMat : batchMat);
-    obj.castShadow = shadow;
-    obj.receiveShadow = receive;
-    for (const m of old) m.removeFromParent();
-    for (const g of list) g.dispose();
+  if (!count) return root;
+  const xyz = new Float32Array(count * 3),
+    norm = new Float32Array(count * 3),
+    rgb = new Float32Array(count * 3);
+  const idx = count > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+  const v = V(),
+    model = new T.Matrix4(),
+    normal = new T.Matrix3();
+  let start = 0,
+    k = 0;
+  for (const m of parts) {
+    const g = m.geometry,
+      { position, normal: n } = g.attributes;
+    model.multiplyMatrices(inverse, m.matrixWorld);
+    normal.getNormalMatrix(model);
+    for (let i = 0; i < position.count; i++) {
+      const offset = 3 * (start + i);
+      v.fromBufferAttribute(position, i).applyMatrix4(model).toArray(xyz, offset);
+      v.fromBufferAttribute(n, i).applyNormalMatrix(normal).toArray(norm, offset);
+      m.material.color.toArray(rgb, offset);
+    }
+    const l = g.index?.count ?? position.count;
+    for (let i = 0; i < l; i++) idx[k++] = start + (g.index ? g.index.array[i] : i);
+    start += position.count;
+    m.removeFromParent();
   }
+  const geom = new T.BufferGeometry();
+  geom.setIndex(new T.BufferAttribute(idx, 1));
+  for (const [name, buf] of [
+    ['position', xyz],
+    ['normal', norm],
+    ['color', rgb],
+  ])
+    geom.setAttribute(name, new T.BufferAttribute(buf, 3));
+  geom.userData.transient = true;
+  const obj = mesh(root, geom, flat ? flatMat : batchMat);
+  obj.castShadow = shadow;
+  obj.receiveShadow = receive;
   return root;
 }
 export function texture(draw, w = 256, h = w) {
@@ -202,6 +237,19 @@ const blur = texture((c) => {
   c.fillRect(0, 0, 256, 256);
 });
 const plane = new T.PlaneGeometry();
+const sparkleMaterial = new T.MeshBasicMaterial({
+  map: blur,
+  transparent: true,
+  depthWrite: false,
+  blending: T.AdditiveBlending,
+});
+export function sparkles(parent, n, color) {
+  const sparks = put(parent, new T.InstancedMesh(plane, sparkleMaterial, n));
+  sparks.frustumCulled = false;
+  const c = new T.Color(color);
+  for (let i = 0; i < n; i++) sparks.setColorAt(i, c);
+  return sparks;
+}
 const shadowMat = new T.MeshBasicMaterial({
   map: blur,
   color: 0x230f29,
@@ -248,8 +296,18 @@ export function poster(p, tex, x, y, z, w, h) {
   m.scale.set(w, h, 1);
   return m;
 }
+// Build only once, after all animated children have been attached to their pivots.
+export function prune(root) {
+  for (let i = root.children.length - 1; i >= 0; i--) {
+    const child = root.children[i];
+    if (!child.isGroup) continue;
+    prune(child);
+    if (!child.children.length) child.removeFromParent();
+  }
+}
 export function release(root) {
   root.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose();
     if (o.geometry?.userData.transient) o.geometry.dispose();
     if (o.material?.userData.transient) {
       o.material.map?.dispose();

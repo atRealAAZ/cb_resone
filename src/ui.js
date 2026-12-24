@@ -80,6 +80,7 @@ export function logo() {
   }
 }
 const icon = (name, cls = '') => '<svg class="' + cls + '"><use href="#' + name + '"/></svg>';
+export const relicCount = (mask) => [1, 2, 4].filter((i) => mask & i).length;
 export function stats(w, p, records) {
   $('#stats').innerHTML = w.id
     ? '<div id="hearts">' +
@@ -89,6 +90,11 @@ export function stats(w, p, records) {
       p.coins +
       '<small>/ ' +
       w.total +
-      '</small></div>'
-    : '<div class="pill">' + icon('key') + [1, 2].filter((n) => records[n]?.won).length + '<small>/ 2</small></div>';
+      '</small></div><div class="pill charm">◆ ' +
+      relicCount(p.relics) +
+      '<small>/ 3</small></div>'
+    : '<div class="pill">' +
+      icon('key') +
+      [1, 2, 3].filter((n) => records[n]?.won).length +
+      '<small>/ 3</small></div>';
 }

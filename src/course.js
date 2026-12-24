@@ -27,22 +27,27 @@ import {
   lit,
   glow,
 } from './art.js';
-import { buildPlatform, marker, cog } from './world.js';
+import { buildPlatform, marker, cog, sunKey } from './world.js';
 
+import { creature, crusher } from './encounters.js';
+import { coinBatch } from './fx.js';
 const iron = 0x433d5a,
   bright = lit(0xfffc97),
   ember = lit(0xff7619),
   heat = lit(0xffe142);
 function coin(w, x, d, y) {
-  const g = group(w.root, x, y, -d);
-  disc(g, 0xff9111, 0, 0, 0, 0.298, 0.093, 16);
-  for (const s of [-1, 1]) {
-    ring(g, gold, 0, 0, s * 0.044, 0.263, 0.035, 16);
-    star(g, lemon, 0, 0, s * 0.078, 0.188, 0.538);
+  if (!w.token) {
+    const g = group(w.root);
+    disc(g, 0xff9111, 0, 0, 0, 0.298, 0.093, 16);
+    for (const s of [-1, 1]) {
+      ring(g, gold, 0, 0, s * 0.044, 0.263, 0.035, 16);
+      star(g, lemon, 0, 0, s * 0.078, 0.188, 0.538);
+    }
+    bake(g, false);
+    w.token = g.children[0];
+    g.removeFromParent();
   }
-  bake(g, false);
-  glow(g, 0xffbd19, 0, 0, 0, 0.973, 0.35);
-  w.items.push({ type: 'coin', x, d, y, g });
+  w.items.push({ type: 'coin', x, d, y });
   w.total++;
 }
 function barrel(w, x, d, y) {
@@ -154,6 +159,7 @@ function spikes(w, x, d, y, width) {
 function saw(w, d, y) {
   const base = group(w.root, 0, y, -d),
     g = group(base, 0, 0.615, 0);
+  base.userData.range = d;
   box(base, ink, 0, 0.014, 0, 5.51, 0.028, 0.29);
   for (let s of [-1, 1]) box(base, gold, 0, 0.017, s * 0.163, 5.549, 0.034, 0.049);
   bake(base);
@@ -191,6 +197,7 @@ function jets(w, x, d, y, width, offset) {
     g = group(base),
     stems = [],
     lights = [];
+  base.userData.range = d;
   box(base, ink, 0, 0.048, 0, width, 0.096, 0.99, 0.053);
   for (let j = -width / 2 + 0.328; j < width / 2; j += 0.693) {
     cyl(base, iron, j, 0.119, 0, 0.322, 0.281, 0.16);
@@ -223,12 +230,7 @@ function jets(w, x, d, y, width, offset) {
 function finish(w, x, d, y) {
   const holder = group(w.root, x, y + 1.5, -d),
     g = group(holder);
-  ring(g, gold, 0, 0.401, 0, 0.542, 0.114);
-  star(g, lemon, 0, 0.413, 0, 0.322);
-  box(g, gold, 0, -0.496, 0, 0.207, 1.27, 0.203, 0.042);
-  for (const a of [-0.976, -0.661]) box(g, lemon, 0.188, a, 0, 0.344, 0.184, 0.198, 0.04);
-  hoop(g, lemon, 0, -0.234, 0, 0.153, 0.048);
-  bake(g);
+  sunKey(g);
   glow(holder, 0xffc521, 0, 0, 0, 3.54, 0.487);
   for (let i = 0; i < 9; i++) {
     const s = glow(holder, 0xfff799, 0, 0, 0, 0.312, 1);
@@ -256,7 +258,7 @@ export function course(w) {
     pad(1.33, 36.16, 42, 0.53, 4.55);
     pad(-0.54, 44, 49, 0.31, 4.32, 'raft', 1.33);
     pad(-1, 51, 59, 0.27, 5.48);
-    pad(0, 61, 68, 0.58, 7, 'finish');
+    pad(0, 61, 70, 0.58, 7);
     trail(
       [0, 2],
       [0, 3.4],
@@ -289,15 +291,15 @@ export function course(w) {
     enemy(w, 1.33, 39.14, 0.53, 1.41, 2.16);
     barrel(w, -2.61, 53, 0.27);
     spikes(w, -1.96, 55.76, 0.27, 3.421);
-    finish(w, 0, 65.03, 0.58);
-  } else {
+    valley(w);
+  } else if (w.hot) {
     pad(0, -4, 10, 0, 6.3);
     pad(1.3, 12.32, 20, 0.34, 4.9);
     pad(-0.71, 22.14, 32, 0.1, 6.44);
     pad(-1.26, 34.34, 39.1, 0.42, 4.09, 'lift', 1.72);
     pad(0.65, 41.27, 50, 0.68, 5.93);
     pad(0, 52.18, 61, 0.38, 6.4);
-    pad(0, 63.34, 70, 0.61, 7, 'finish');
+    pad(0, 63.34, 71, 0.61, 7);
     trail(
       [0, 2],
       [0, 3.7],
@@ -334,6 +336,201 @@ export function course(w) {
     saw(w, 45.43, 0.68);
     jets(w, -1.45, 55.63, 0.38, 3.43, 1.2);
     enemy(w, 0, 58.5, 0.38, 2.06, 2.31);
-    finish(w, 0, 67.18, 0.61);
+    foundry(w);
+  } else bay(w);
+  for (const a of w.items)
+    if (a.type === 'coin')
+      a.ride = w.floors.find((f) => f.travel && f.start < a.d && a.d < f.end && Math.abs(f.base - a.x) < 1.9);
+  coinBatch(w, w.token);
+  for (const f of w.floors) f.homeY = f.y;
+}
+
+// Each row describes a landing, in forward distance order:
+// start, end, centre, elevation, width, material and optional lateral travel.
+function layout(w, rows) {
+  let last = w.floors.at(-1);
+  for (const [a, b, x, y, width, kind, travel] of rows) {
+    const f = buildPlatform(w, x, a, b, y, width, kind, travel);
+    if (last && a > last.end + 0.8) coin(w, (last.base + x) / 2, (last.end + a) / 2, Math.max(last.y, y) + 1.825);
+    if (kind !== 'finish' && kind !== 'phase') coin(w, x, (a + b) / 2, y + 0.91);
+    if (b - a >= 10) coin(w, x, b - 1.3, y + 0.92);
+    last = f;
   }
+  finish(w, 0, 239, last.y);
+}
+// A second line of jumps leaves the main path, leads to treasure and rejoins it.
+function detour(w, x, d, y) {
+  buildPlatform(w, x, d - 1.144, d + 1.144, y, 2.284, w.hot ? 'lift' : w.night ? 'orbit' : 'turn');
+  coin(w, x, d, y + 0.846);
+}
+function secret(w, number, x, d, y) {
+  buildPlatform(w, x, d - 1.61, d + 1.61, y, 2.46, w.night ? 'orbit' : w.hot ? 'lift' : 'turn');
+  if (number === 2) {
+    barrel(w, x, d, y);
+    w.items.at(-1).number = number;
+    // The turquoise hoops distinguish a cache from an ordinary barrel.
+    const cache = w.items.at(-1).g;
+    for (const h of [0.246, 0.851]) hoop(cache, lit(0x52ffff), 0, h, 0, 0.481, 0.027);
+    glow(cache, 0x24f7eb, 0, 0.74, 0, 2.35, 0.588);
+    return;
+  }
+  const g = group(w.root, x, y + 1, -d);
+  ring(g, gold, 0, 0, 0, 0.395, 0.057, 16);
+  star(g, 0x45ffeb, 0, 0, 0, 0.285, 0.54, 8);
+  for (let i = 0; i < 8; i++) ball(g, lemon, 0.469 * sin((i * PI) / 4), 0.469 * cos((i * PI) / 4), 0, 0.044);
+  glow(g, 0x29eeff, 0, 0, 0, 1.63, 0.694);
+  bake(g, false);
+  const a = {
+    type: 'relic',
+    number,
+    x,
+    d,
+    y: y + 1,
+    g,
+    update: (t) => {
+      g.rotation.y = sin(t * 2) * 0.771;
+      g.rotation.z = t * 0.4;
+      g.position.y = a.y + 0.126 * sin(t * 3);
+    },
+  };
+  w.items.push(a);
+}
+
+function valley(w) {
+  layout(w, [
+    [72, 78, -1.47, 0.84, 5.75, 'turn'],
+    [80, 87, 1.17, 1.21, 6.37, 'turn'],
+    [89, 100, 1.53, 0.81, 4.59, 'bridge'],
+    [102, 112, -0.69, 0.55, 6.25],
+    [114, 122, -1.54, 0.55, 3.8, 'bridge'],
+    [124, 136, 0, 0.41, 7, 'ruin'],
+    [138, 147, 1.47, 0.79, 4.4, 'ruin'],
+    [149, 155, -0.84, 1.21, 5.84, 'turn'],
+    [157, 166, -1.68, 1.32, 4.5, 'ruin'],
+    [168, 178, 0.4, 0.76, 6.16, 'ruin'],
+    [180, 194, 0, 0.51, 7, 'ruin'],
+    [196, 203, -1.6, 0.51, 4.86, 'crack'],
+    [205, 212, 0.61, 0.41, 4.55, 'crack'],
+    [214, 221, 1.67, 0.57, 4.12, 'crack'],
+    [223, 230, -0.55, 0.76, 4.46, 'crack'],
+    [232, 245, 0, 0.86, 7, 'finish'],
+  ]);
+  marker(w, 65, 0.58);
+  marker(w, 127, 0.41);
+  marker(w, 186, 0.51);
+  barrel(w, -2.14, 68, 0.58);
+  creature(w, 'monkey', 1.53, 94, 0.81, 1.48);
+  detour(w, -2.184, 90.746, 1.18);
+  secret(w, 1, -2.83, 96, 1.53);
+  detour(w, -3.221, 100.63, 1.03);
+  creature(w, 'bloom', 0.22, 106, 0.55, 0.37);
+  spikes(w, -1.54, 118, 0.55, 3.55);
+  crusher(w, -1.44, 132, 0.41, 'stone', 0.8);
+  creature(w, 'monkey', 1.47, 142, 0.79, 1.38);
+  secret(w, 2, -3.04, 143, 1.5);
+  barrel(w, -2.66, 160, 1.32);
+  creature(w, 'bloom', -0.64, 163, 1.32, 0.481);
+  crusher(w, -0.77, 172, 0.76, 'stone', 1.83);
+  crusher(w, 1.742, 175, 0.76, 'stone', 0);
+  secret(w, 3, 4.978, 177, 1.64);
+  enemy(w, 0, 191, 0.51, 1.85, 1.77);
+  creature(w, 'monkey', 0.58, 208, 0.41, 1.24);
+  barrel(w, 0.26, 218, 0.57);
+  spikes(w, 0.51, 226.6, 0.76, 1.88);
+  w.chase = { start: 192, speed: 4.34, front: null };
+}
+
+function foundry(w) {
+  layout(w, [
+    [73, 85, 0, 0.61, 6.31, 'belt'],
+    [87, 93, -1.53, 0.72, 4.54, 'lift', 1.24],
+    [95, 105, -1.6, 0.93, 4.64],
+    [107, 114, 0.87, 0.93, 5.26, 'belt'],
+    [116, 122, 1.44, 1.11, 4.48, 'lift', 1.411],
+    [124, 134, 0, 0.81, 6.41],
+    [136, 148, 1.4, 0.51, 4.59, 'catwalk'],
+    [150, 156, -0.61, 0.62, 4.44, 'lift', 1.45],
+    [158, 170, 0, 0.86, 6.73],
+    [172, 179, -1.5, 0.51, 4.6, 'catwalk'],
+    [181, 193, 0, 0.51, 6.86],
+    [195, 206, 0, 0.66, 6.46, 'belt'],
+    [208, 216, -1.44, 0.45, 4.781, 'blast'],
+    [218, 229, 0.48, 0.56, 6.587, 'blast'],
+    [231, 245, 0, 0.68, 7, 'finish'],
+  ]);
+  marker(w, 66, 0.61);
+  marker(w, 127, 0.81);
+  marker(w, 186, 0.51);
+  creature(w, 'walker', 0, 78, 0.61, 2.12);
+  crusher(w, 1.55, 82, 0.61, 'piston', 0.19);
+  secret(w, 1, 3.46, 90, 1.69);
+  crusher(w, -2.613, 98, 0.93, 'grab', 1.48);
+  crusher(w, -0.526, 102, 0.93, 'grab', 0.012);
+  barrel(w, 2.54, 110, 0.93);
+  jets(w, -0.23, 111, 0.93, 2.79, 1);
+  creature(w, 'furnace', -1, 132, 0.81, 0.76);
+  enemy(w, 1.42, 142, 0.51, 1.353, 2.23);
+  detour(w, -2.37, 139.04, 1.08);
+  secret(w, 2, -3, 144, 1.46);
+  detour(w, -3.41, 148.258, 0.932);
+  saw(w, 162, 0.86);
+  jets(w, 1.319, 167, 0.86, 3.5, 0.761);
+  creature(w, 'walker', -1.521, 175, 0.51, 1.56);
+  secret(w, 3, 3.09, 176, 1.33);
+  barrel(w, -2, 189, 0.51);
+  crusher(w, -1.63, 198, 0.66, 'piston', 0.426);
+  crusher(w, 1.37, 202, 0.66, 'piston', 2.52);
+  creature(w, 'furnace', -2.082, 213, 0.45, 0.86);
+  saw(w, 223, 0.56);
+  w.chase = { start: 191, speed: 4.46, front: null };
+}
+function bay(w) {
+  layout(w, [
+    [-4, 11, 0, 0, 6.47, 'dock'],
+    [13, 20, 1.42, 0.16, 4.75, 'boat', 0.767],
+    [22, 34, 0, 0.48, 6.21, 'dock'],
+    [36, 43, -1.77, 0.48, 4.56, 'dock'],
+    [45, 51, 0.24, 0.68, 4.66, 'boat', 1.17],
+    [53, 60, 1.581, 0.52, 4.76, 'dock'],
+    [62, 72, 0, 0.56, 6.6, 'lunar'],
+    [74, 80, -1.1, 0.69, 4.5, 'phase'],
+    [82, 94, -1.53, 0.95, 4.67, 'lunar'],
+    [96, 102, 1.23, 0.89, 4.78, 'orbit'],
+    [104, 112, 1.71, 1.22, 4.61, 'phase'],
+    [114, 121, 0, 0.66, 4.524, 'boat', 1.44],
+    [123, 136, 0, 0.52, 6.624, 'dock'],
+    [138, 148, 1.62, 0.52, 4.48, 'dock'],
+    [150, 156, 0.081, 0.87, 4.21, 'boat', 1.51],
+    [158, 165, -1.67, 1.381, 4.486, 'phase'],
+    [167, 179, -1.52, 1.16, 4.85, 'lunar'],
+    [181, 193, 0, 1.04, 6.71, 'lunar'],
+    [195, 201, 1.19, 1.74, 5.88, 'orbit'],
+    [203, 209, -1.21, 2.58, 5.723, 'orbit'],
+    [211, 217, -1.4, 3.48, 5.462, 'orbit', 0.769],
+    [219, 225, 1.32, 4.32, 5.71, 'orbit'],
+    [227, 233, 0.2, 5.18, 5.56, 'orbit', 1.32],
+    [235, 245, 0, 6.04, 7, 'finish'],
+  ]);
+  marker(w, 28, 0.48);
+  marker(w, 66, 0.56);
+  marker(w, 126, 0.52);
+  marker(w, 186, 1.04);
+  coin(w, 0, 2, 0.81);
+  coin(w, 0.143, 8.5, 0.812);
+  barrel(w, -1.756, 6, 0);
+  creature(w, 'pirate', 0, 25, 0.48, 1.86);
+  creature(w, 'bat', -1.762, 40, 0.48, 1.69);
+  spikes(w, 2.39, 56, 0.52, 2.766);
+  barrel(w, 2.064, 68, 0.56);
+  creature(w, 'ghost', -1.53, 87, 0.95, 1.62);
+  secret(w, 1, 2.731, 89, 1.852);
+  creature(w, 'bat', 0, 132, 0.52, 2.354);
+  creature(w, 'pirate', 1.62, 143, 0.52, 1.34);
+  secret(w, 2, -2.56, 146, 1.49);
+  creature(w, 'ghost', -1.54, 171, 1.16, 1.58);
+  barrel(w, -2.87, 175, 1.16);
+  detour(w, 2.44, 170.51, 1.652);
+  secret(w, 3, 2.75, 176, 2.02);
+  detour(w, 3.8, 180.567, 1.912);
+  creature(w, 'bat', 0, 190, 1.04, 2.38);
 }

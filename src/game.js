@@ -8,13 +8,12 @@ import {
   shadow,
   group,
   release,
+  prune,
   abs,
   min,
   max,
   sin,
   cos,
-  rock,
-  star,
   lemon,
   gold,
   teal,
@@ -23,8 +22,9 @@ import {
 } from './art.js';
 import { raccoon } from './rocco.js';
 import { stage, plaza, names } from './world.js';
-import { $, logo, stats } from './ui.js';
+import { $, logo, stats, relicCount } from './ui.js';
 
+import { particles } from './fx.js';
 import { course } from './course.js';
 
 const canvas = $('#view');
@@ -58,10 +58,17 @@ let w,
 const saveName = 'rocco-zonnesleutels-v1';
 try {
   const saved = JSON.parse(localStorage.getItem(saveName));
-  for (const id of [1, 2]) {
+  for (const id of [1, 2, 3]) {
     const r = saved?.[id];
     if (r?.won === true && Number.isInteger(r.best) && Number.isInteger(r.total) && r.best >= 0 && r.best <= r.total)
-      records[id] = { won: true, best: r.best, total: r.total, perfect: r.perfect === true };
+      records[id] = {
+        won: true,
+        best: r.best,
+        total: r.total,
+        perfect: r.perfect === true,
+        relics: (r.relics | 0) & 7,
+        time: Number.isFinite(r.time) ? r.time : null,
+      };
   }
 } catch {}
 const hero = raccoon(scene),
@@ -95,7 +102,54 @@ function clearKeys() {
   keys.clear();
   jumpBuffer = spinBuffer = 0;
 }
-function enter(id) {
+let coronation = false;
+const keysFound = () => [1, 2, 3].filter((id) => records[id]?.won).length;
+const saveSlot = (id) => 'rocco2-flag-' + id;
+function saveFlag() {
+  try {
+    const taken = w.items.flatMap((a, i) => (a.taken ? [i] : []));
+    localStorage.setItem(
+      saveSlot(w.id),
+      JSON.stringify({ checkpoint: p.checkpoint, taken, damage: p.damage, time: w.time }),
+    );
+  } catch {}
+}
+function loadFlag() {
+  try {
+    const r = JSON.parse(localStorage.getItem(saveSlot(w.id)));
+    if (
+      !r ||
+      !w.flags[r.checkpoint - 1] ||
+      !Number.isInteger(r.checkpoint) ||
+      !Number.isFinite(r.time) ||
+      !Array.isArray(r.taken)
+    )
+      return;
+    p.checkpoint = r.checkpoint;
+    p.damage = !!r.damage;
+    w.time = r.time;
+    const at = w.flags[p.checkpoint - 1];
+    p.x = at.x;
+    p.y = at.y;
+    p.d = at.d;
+    for (const f of w.flags.slice(0, p.checkpoint)) f.activate();
+    for (const i of new Set(r.taken)) {
+      const a = w.items[i];
+      if (!a || !Number.isInteger(i) || !['coin', 'enemy', 'barrel', 'relic'].includes(a.type)) continue;
+      a.taken = true;
+      if (a.type === 'coin') p.coins++;
+      if (a.type === 'barrel') p.coins += 3;
+      if (a.number) p.relics |= 1 << (a.number - 1);
+    }
+    camY = p.y;
+    camD = p.d;
+    camX = p.x * 0.617;
+    p.floor = w.floors.find((f) => under(f));
+    updateCourse(0);
+    notify('Verder bij vlag ' + p.checkpoint + ' · Pauzeer om opnieuw te beginnen', 2.76);
+  } catch {}
+}
+function enter(id, restart = false) {
   if (w) release(w.root);
   clearKeys();
   resetSeed(984 + id);
@@ -105,12 +159,21 @@ function enter(id) {
     root: group(scene),
     id,
     hot: id === 2,
-    end: id ? 70 : 5,
+    chapters: [
+      [],
+      ['De watervallen', 'Het apenpad', 'De zonnegrot', 'De laatste galerij'],
+      ['De smelterij', 'De pershal', 'De buitenring', 'De reactorkern'],
+      ['Het piratendok', 'De maanstenen', 'De smokkelkade', 'De sterrenladder'],
+    ][id],
+    night: id === 3,
+    end: id ? 245 : 5,
+    flags: [],
+    cores: [],
     anim: [],
     items: [],
     floors: [],
     total: 0,
-    particles: [],
+
     time: 0,
   };
   p = {
@@ -128,94 +191,91 @@ function enter(id) {
     hurt: 0,
     hp: 3,
     coins: 0,
-    checkpoint: false,
+    checkpoint: 0,
+    relics: 0,
+    flip: 0,
+    jumps: 0,
     damage: false,
     yaw: id ? PI : 0,
   };
   camX = camY = camD = shake = toastTime = 0;
   walked = false;
+  $('#toast').style.opacity = 0;
   scene.background = new T.Color(0x87e1fa);
   ambient.color.set(w.hot ? 0xffdee9 : 0xe9f7ff);
   ambient.groundColor.set(w.hot ? 0xff9153 : 0xffcfb2);
   sun.color.set(w.hot ? 0xffd69f : 0xffefd0);
   rim.color.set(w.hot ? 0xff894e : 0xffefb5);
+  particles(w);
   stage(w);
   if (!id) plaza(w, records);
   else {
     course(w);
     p.floor = w.floors[0];
-    for (const a of w.items)
-      if (a.type === 'coin') a.ride = w.floors.find((f) => f.travel && f.start < a.d && f.end > a.d);
+    if (restart) {
+      try {
+        localStorage.removeItem(saveSlot(id));
+      } catch {}
+    } else loadFlag();
+    updateCourse(0);
   }
+  prune(w.root);
+  $('#track').hidden = !id;
+  $('#track').innerHTML =
+    '<div id="fill"></div><span id="warning" hidden></span>' +
+    w.flags.map((f) => '<i style="left:' + (f.d / 239) * 100 + '%"></i>').join('');
+  $('#stats').classList.toggle('hub', !id);
   stats(w, p, records);
   $('#hint').style.opacity = id ? 0 : 1;
   $('#logo').classList.toggle('hide', !!id);
-  $('#toast').style.opacity = 0;
   $('#heading').innerHTML = id ? '<small>LEVEL  0' + id + '</small>' + names[id] : '';
   $('#heading').style.opacity = id ? 1 : 0;
   $('#dialog').hidden = true;
-  if (!id && records[1]?.won && records[2]?.won) {
+  if (!id && keysFound() === 3) {
     $('#hint').style.opacity = 0;
-    notify('Beide zonnesleutels gevonden!', 3);
+    if (coronation) {
+      w.finale = 0;
+      coronation = false;
+      $('#logo').classList.add('hide');
+    }
+    if (w.finale === undefined) notify('De Zonnetempel ontwaakt!', 3.2);
   }
 }
-function transition(id) {
+function transition(id, restart = false) {
   if (mode === 'change') return;
   mode = 'change';
   clearKeys();
   $('#dialog').hidden = true;
   $('#veil').style.opacity = 1;
   setTimeout(() => {
-    enter(id);
+    enter(id, restart);
     display(0);
     $('#veil').style.opacity = 0;
     mode = 'play';
     last = performance.now();
   }, 245);
 }
-function burst(x, y, d, n, colors, size = 0.128, force = 1) {
-  for (let i = 0; i < n; i++) {
-    const c = colors[i % colors.length],
-      a = i * 2.39,
-      b = Math.random() * 3 + 0.6;
-    const g =
-      i % 4 ? rock(w.root, c, x, y, -d, size, size * 0.723, size * 0.716) : star(w.root, c, x, y, -d, size, 0.54, 4);
-    g.castShadow = false;
-    g.receiveShadow = false;
-    const life = 0.324 + Math.random() * 0.397;
-    w.particles.push({
-      g,
-      vx: cos(a) * b * force,
-      vz: sin(a) * b * force,
-      vy: (1 + Math.random() * 4) * force,
-      life,
-      full: life,
-      scale: g.scale.clone(),
-    });
-  }
-}
-function effects(dt) {
-  for (let i = w.particles.length - 1; i >= 0; i--) {
-    const a = w.particles[i],
-      o = a.g;
-    a.life -= dt;
-    if (a.life <= 0) {
-      o.removeFromParent();
-      w.particles.splice(i, 1);
-      continue;
-    }
-    o.position.x += a.vx * dt;
-    o.position.z += a.vz * dt;
-    o.position.y += a.vy * dt;
-    a.vy -= 13 * dt;
-    o.rotation.z += dt * 6.28;
-    o.scale.copy(a.scale).multiplyScalar(min(1, a.life * 4));
-  }
+function burst(...a) {
+  w.burst(...a);
 }
 const yellows = [gold, lemon, 0xfffaeb],
   dust = [0xffe4ad, 0xeab072];
 function respawn(fall) {
-  const at = p.checkpoint ? w.flag : null;
+  const at = w.flags[p.checkpoint - 1];
+  if (w.chase) {
+    w.chase.front = null;
+    w.chase.next = 0;
+    for (const f of w.floors) {
+      f.broken = false;
+      f.g.position.y = f.homeY;
+    }
+    for (const c of w.cores) {
+      c.spent = false;
+      c.g.scale.setScalar(1);
+    }
+  }
+  p.flip = 0;
+  p.rebound = fall ? 0.68 : 0;
   if (fall) {
     p.hp--;
     p.damage = true;
@@ -223,8 +283,8 @@ function respawn(fall) {
   }
   if (p.hp <= 0) {
     p.hp = 3;
-    notify('Nieuwe kans!', 1.38);
-  } else notify(at ? 'Terug bij de vlag' : 'Probeer het nog eens', 1.117);
+    notify('Rocco  “Ik ben nog lang niet klaar!”', 1.65);
+  } else notify(at ? 'Terug bij de vlag' : 'Rocco  “Dat was expres!”', 1.42);
   Object.assign(p, {
     x: at?.x || 0,
     d: at?.d || 0,
@@ -256,6 +316,7 @@ function hit() {
     return;
   }
   p.hurt = 1.48;
+  p.flip = 0;
   p.ground = false;
   p.vy = 6.01;
   p.vd = -2.2;
@@ -265,32 +326,51 @@ function hit() {
 }
 function complete() {
   mode = 'victory';
+  $('#toast').style.opacity = 0;
   winningTime = 0;
   clearKeys();
   p.vx = p.vd = p.spin = p.hurt = 0;
   const r = records[w.id] || {};
-  records[w.id] = { won: true, best: max(r.best || 0, p.coins), perfect: r.perfect || !p.damage, total: w.total };
+  records[w.id] = {
+    won: true,
+    best: max(r.best || 0, p.coins),
+    perfect: r.perfect || !p.damage,
+    total: w.total,
+    time: min(r.time || Infinity, w.time),
+    relics: (r.relics || 0) | p.relics,
+  };
+  if (!r.won && keysFound() === 3) coronation = true;
   try {
+    localStorage.removeItem(saveSlot(w.id));
     localStorage.setItem(saveName, JSON.stringify(records));
   } catch {}
   for (let i = 0; i < 3; i++) burst(p.x + i - 1, p.y + 1.6, p.d, 19, [gold, 0x1afabb, 0xff433a, lemon], 0.127, 1.54);
   stats(w, p, records);
 }
+function findRelic(a) {
+  p.relics |= 1 << (a.number - 1);
+  burst(a.x, a.y, a.d, 21, [0x57ffef, lemon, 0xffffff]);
+  notify(a.type === 'barrel' ? 'Geheime schat!  ◆ + 3 munten' : 'Zonnerelict gevonden!', 1.58);
+  stats(w, p, records);
+}
 function interact(lastY) {
-  if (!p.checkpoint && p.d >= w.flag.d - 0.48 && p.y >= w.flag.y - 0.08) {
-    p.checkpoint = true;
-    w.flag.activate();
-    notify('Checkpoint bereikt');
-    burst(w.flag.x, w.flag.y + 0.43, w.flag.d, 18, [teal, lemon, 0xffffff]);
+  const flag = w.flags[p.checkpoint];
+  if (flag && p.d >= flag.d - 0.41 && p.ground) {
+    p.checkpoint++;
+    flag.activate();
+    saveFlag();
+    notify('Vlag ' + p.checkpoint + ' / ' + w.flags.length + '  ·  ' + w.chapters[p.checkpoint - 1], 1.9);
+    burst(flag.x, flag.y + 0.43, flag.d, 18, [teal, lemon, 0xffffff]);
   }
   for (const a of w.items) {
-    if (a.taken || abs(p.d - a.d) > 1.73) continue;
+    if (a.taken || abs(p.d - a.d) > (a.fire ? 3.11 : 1.73)) continue;
     const dx = p.x - a.x,
       dz = p.d - a.d,
       dist = Math.hypot(dx, dz),
       dy = p.y - a.y;
     if (a.type === 'key') {
       if (dist < 1.46 && dy > -0.43 && dy < 2.283 && p.ground) {
+        a.taken = true;
         a.g.visible = false;
         complete();
         return;
@@ -299,14 +379,21 @@ function interact(lastY) {
       if (dist < 0.923 && dy > -2.173 && dy < 0.941) {
         p.coins++;
         a.taken = true;
-        a.g.visible = false;
         burst(a.x, a.y, a.d, 6, yellows, 0.081, 0.71);
         stats(w, p, records);
       }
+    } else if (a.type === 'relic') {
+      if (dist < 0.872 && dy > -1.87 && dy < 1.251) {
+        a.taken = true;
+        findRelic(a);
+      }
+    } else if (a.type === 'crusher') {
+      if (a.live && abs(dx) < a.width + 0.145 && abs(dz) < 1.17 && dy > -0.54 && dy < 2.187) hit();
     } else if (a.type === 'enemy' || a.type === 'barrel') {
       const foe = a.type === 'enemy',
-        top = foe ? 0.917 : 1.088;
-      if (dy < -0.716 || dy > top + 0.172) continue;
+        top = a.top ?? (foe ? 0.917 : 1.088);
+      if (a.live && a.fire && dz < -0.92 && dz > -3.1 && abs(dx) < 0.452 && dy < 0.92 && dy > -0.51) hit();
+      if (dy < (a.bottom || 0) - 0.716 || dy > top + 0.172) continue;
       const stomp = p.vy < 0 && lastY - a.y >= top - 0.24 && dist < 0.894;
       if ((p.spin > 0 && dist < 1.623) || stomp) {
         a.taken = true;
@@ -316,7 +403,8 @@ function interact(lastY) {
         if (!foe) {
           p.coins += 3;
           stats(w, p, records);
-          notify('+3 munten', 0.779);
+          if (a.number) findRelic(a);
+          else notify('+3 munten', 0.779);
         }
         if (stomp) {
           p.vy = 8.83;
@@ -338,30 +426,106 @@ function interact(lastY) {
     }
   }
 }
-function updateCourse() {
-  for (const f of w.floors)
+function updateCourse(dt) {
+  const chase = w.chase;
+  if (chase) {
+    if (chase.front === null && p.d >= chase.start) {
+      chase.front = chase.start - 8;
+      notify(w.hot ? 'Kettingreactie! Blijf rennen!' : 'De tempel stort in! Rennen!', 1.54);
+    }
+    if (chase.front !== null) {
+      chase.front += dt * chase.speed;
+      if (chase.front > p.d && p.d < 232) {
+        respawn(true);
+        return;
+      }
+      if (p.d < 232 && w.time >= (chase.next || 0)) {
+        chase.next = w.time + 0.193;
+        const sign = sin(w.time * 16) > 0 ? 1 : -1;
+        if (!w.hot) burst(sign * 4.186, 4.87, p.d + 6, 10, [0xd8965d, 0x64404a, 0xd4a785], 0.237, 0.714, -5.7);
+        burst(sign * 1.987, 0.22, Math.max(chase.front, p.d - 1.771), 12, w.hot ? yellows : dust, 0.239, 1.411);
+        if (p.d - chase.front < 5.4) shake = 0.078;
+      }
+      if (w.hot)
+        for (const core of w.cores) {
+          if (!core.spent && core.d < Math.max(chase.front, p.d + 4.31 + (core.s > 0 ? 1.617 : 0))) {
+            core.spent = true;
+            core.g.scale.setScalar(0.001);
+            burst(core.g.position.x, 1.56, core.d, 31, [0xff5418, lemon, 0xff9631], 0.32, 2.2);
+            shake = 0.091;
+          }
+        }
+    }
+  }
+  for (const f of w.floors) {
     if (f.travel) {
       const x = f.base + sin(w.time * 1.04) * f.travel;
       if (p.ground && p.floor === f) p.x += x - f.x;
       f.g.position.x = f.x = x;
     }
-  for (const a of w.items)
-    if (!a.taken) {
-      if (a.update) a.update(w.time);
-      if (a.type === 'coin') {
-        if (a.ride) a.x = a.g.position.x = a.ride.x;
-        a.g.rotation.y = w.time * 2.56 + a.d * 0.419;
-        a.g.position.y = a.y + 0.126 * sin(w.time * 3.46 + a.d);
+    if (f.kind === 'boat') {
+      const y = f.homeY + 0.13 * sin(w.time * 2.35 + f.start);
+      if (p.ground && p.floor === f) p.y += y - f.y;
+      f.g.position.y = f.y = y;
+    }
+    if (f.omega) {
+      f.g.rotation.y = w.time * f.omega;
+      if (p.ground && p.floor === f) {
+        const dx = p.x - f.x,
+          dz = p.d - (f.start + f.end) / 2,
+          angle = dt * f.omega;
+        p.x += dx * (cos(angle) - 1) - dz * sin(angle);
+        p.d += dz * (cos(angle) - 1) + dx * sin(angle);
       }
+    }
+    if (f.kind === 'phase') {
+      const beat = (w.time + f.start * 0.337) % 5.2;
+      f.missing = beat >= 4.21;
+      f.g.scale.y = f.missing ? 0.001 : 1;
+      f.ghost.visible = f.missing;
+      f.ghost.rotation.z = 0.271 * sin(w.time * 5);
+      f.g.position.y = f.y - (f.missing ? 4.1 : 0);
+      if (beat > 3.32 && !f.missing) f.g.position.y += 0.028 * sin(44 * w.time);
+      f.ticks.forEach((v, i) => {
+        v.visible = f.missing ? sin(w.time * 12) > 0 : i < (4.21 - beat) / 0.842;
+      });
+    }
+    if (f.kind === 'crack' || f.kind === 'blast') {
+      const depth = chase.front === null ? -100 : Math.max(chase.front, p.d - 3.68) - f.end;
+      if (depth > -2 && !f.broken) {
+        f.g.position.y = f.y + 0.048 * sin(w.time * 47);
+      }
+      if (depth > 0) {
+        if (!f.broken) {
+          burst(f.x, f.y, f.end, 26, w.hot ? yellows : dust, 0.31, 1.78);
+          shake = 0.107;
+        }
+        f.broken = true;
+        f.g.position.y = f.y - min(14, depth * depth * 0.625);
+      }
+    }
+  }
+  for (const a of w.items)
+    if (!a.taken && abs(a.d - p.d) < 38) {
+      if (a.update) a.update(w.time);
+      if (a.ride) a.x = a.ride.x;
     }
 }
 function under(f, margin = 0) {
+  if (f.missing || f.broken) return false;
+  if (f.radius) return Math.hypot(p.x - f.x, p.d - (f.start + f.end) / 2) <= f.radius + margin;
   return abs(p.x - f.x) <= f.width / 2 + margin && p.d >= f.start - margin && p.d <= f.end + margin;
 }
 const pressed = (...a) => Number(a.some((k) => keys.has(k)));
 function physics(dt) {
   w.time += dt;
-  if (w.id) updateCourse();
+  if (w.id) updateCourse(dt);
+  if (w.night && !w.moonHint && p.d >= 69 && p.d < 72) {
+    notify('De lichtjes tellen af tot het platform verdwijnt', 2.4);
+    w.moonHint = true;
+  }
+  p.rebound = max(0, (p.rebound || 0) - dt);
+  p.flip = max(0, p.flip - dt);
   p.hurt = max(0, p.hurt - dt);
   p.cool = max(0, p.cool - dt);
   p.spin = max(0, p.spin - dt);
@@ -387,6 +551,7 @@ function physics(dt) {
   else p.coyote = max(0, p.coyote - dt);
   if (jumpBuffer > 0 && p.coyote > 0) {
     p.vy = 10.26;
+    if (++p.jumps % 3 === 0 && Math.hypot(p.vx, p.vd) > 2.6) p.flip = 0.669;
     p.ground = false;
     p.coyote = jumpBuffer = 0;
     burst(p.x, p.y + 0.049, p.d, 5, dust, 0.07, 0.45);
@@ -400,7 +565,7 @@ function physics(dt) {
   jumpBuffer = max(0, jumpBuffer - dt);
   spinBuffer = max(0, spinBuffer - dt);
   p.x += dt * p.vx;
-  p.d += dt * p.vd;
+  p.d += dt * (p.vd + (p.ground ? p.floor?.belt || 0 : 0));
   const lastY = p.y,
     wasOn = p.ground;
   p.vy -= dt * 25.4;
@@ -414,23 +579,26 @@ function physics(dt) {
         p.floor = f;
         break;
       }
-    if (p.y < -2.349) {
+    if (p.y < Math.max(-2.349, (p.floor?.y || 0) - 4.21)) {
       respawn(true);
       return;
     }
-    if (w.id === 1 && p.ground && p.d > 18 && p.d < 26) p.x = clamp(p.x, -2.61, 0.71);
+    if (p.ground && p.floor.kind === 'bridge')
+      p.x = clamp(p.x, p.floor.x - p.floor.width / 2 + 0.24, p.floor.x + p.floor.width / 2 - 0.24);
   } else {
-    p.x = clamp(p.x, -4.81, 4.81);
-    p.d = clamp(p.d, -0.477, 5.483);
-    if (abs(p.x) < 2.33) p.d = min(p.d, 4.47);
+    p.x = clamp(p.x, -7.31, 7.31);
+    p.d = clamp(p.d, -0.59, 6.51);
+    const gate = Math.round(p.x / 6.13);
+    if (abs(p.x - gate * 6.13) > 1.442) p.d = min(p.d, 5.327);
     const y = Math.hypot(p.x, p.d) < 1.852 ? 0.15 : 0.045;
     if (p.y <= y) {
       p.y = y;
       p.ground = true;
     }
-    if (p.d > 4.962 && abs(abs(p.x) - 3.88) < 1.5) transition(p.x < 0 ? 1 : 2);
+    if (p.d > 6.192) transition(gate + 2);
   }
   if (p.ground) {
+    p.flip = 0;
     if (!wasOn && p.vy < -3.5) {
       p.squash = 1;
       burst(p.x, p.y + 0.036, p.d, 6, dust, 0.086, 0.491);
@@ -443,6 +611,8 @@ function physics(dt) {
     burst(p.x, p.y + 0.016, p.d - 0.08, 2, dust, 0.057, 0.27);
   }
 }
+const caveColor = new T.Color(0x4d3852),
+  torchColor = new T.Color(0xff732c);
 function display(dt) {
   t += dt;
   const camSpeed = 1 - Math.exp(-dt * 8.9),
@@ -450,20 +620,86 @@ function display(dt) {
   camX = mix(camX, p.x * (hub ? 0.673 : 0.617), camSpeed);
   camY = mix(camY, hub ? 0 : (p.floor?.y || 0) + clamp((p.y - p.floor?.y) * 0.156, 0, 0.391), camSpeed);
   camD = mix(camD, p.d * (hub ? 0.721 : 1), 1 - Math.exp(-dt * 14));
-  const z = hub ? 7.65 : 8.61,
-    y = hub ? 3.55 : 6.44;
-  camera.position.set(camX + shake * sin(t * 99), camY + y + shake * cos(t * 131), z - camD);
-  camera.rotation.x = hub ? -0.151 - camD * 0.031 : -0.411;
+  const win = mode === 'victory' || mode === 'won',
+    reveal = win ? clamp(winningTime / 0.872, 0, 1) : 0;
+  const final = w.finale !== undefined ? sin((w.finale * PI) / 4.42) : 0;
+  const chase = w.chase?.front != null ? clamp((p.d - 190) / 8, 0, 1) * clamp((235 - p.d) / 7, 0, 1) : 0;
+  const climb = w.night ? clamp((p.d - 182) / 15, 0, 1) : 0;
+  const z = hub ? 8.89 + final * 1.013 : 8.61 + chase * 0.716 - reveal * 3.13,
+    y = hub ? 4.564 + final * 0.576 : 6.44 + 0.418 * chase - 0.276 * climb - reveal * 3.485;
+  const dark = w.id === 1 ? clamp((p.d - 112) / 14, 0, 1) * clamp((235 - p.d) / 14, 0, 1) : 0;
+  ambient.intensity = w.night ? 1.31 : 1.94 - 0.753 * dark;
+  sun.intensity = w.night ? 1.73 : 2.184 - dark * 0.976;
+  rim.intensity = w.night ? 1.92 : 1.344;
+  if (w.night) {
+    ambient.color.set(0xd0ceff);
+    ambient.groundColor.set(0x9356c2);
+    sun.color.set(0xffebcb);
+    rim.color.set(0x6bbaff);
+  } else if (w.id === 1) {
+    w.scene.fog.color.set(0x9de8e9).lerp(caveColor, dark);
+    rim.color.set(0xffefb5).lerp(torchColor, dark);
+  }
+  if (!hub) {
+    $('#fill').style.transform = 'scaleX(' + clamp(p.d / 239, 0, 1) + ')';
+    const front = w.chase?.front;
+    const warning = $('#warning');
+    warning.hidden = front == null || p.d >= 232 || (toastTime > 0 && p.d - front > 5.4);
+    if (!warning.hidden) {
+      const label = (w.hot ? 'Oververhitting' : 'Instorting') + ' op ' + Math.ceil(max(0, p.d - front)) + ' m';
+      if (label !== warning.textContent) warning.textContent = label;
+      warning.classList.toggle('danger', p.d - front < 5.4);
+    }
+  }
+  if (final) {
+    w.orrery.rotation.z = w.finale * ((4 * PI) / 4.42);
+    w.orrery.scale.setScalar(0.85 + final * 0.132);
+    if (w.finale > (w.flare || 0)) {
+      w.flare = w.finale + 0.244;
+      burst(
+        sin(10 * w.finale) * 4.628,
+        2.4 + sin(w.finale * 4) * 1.336,
+        4.52,
+        20,
+        [lemon, gold, 0x3aeaea],
+        0.141,
+        1.416,
+      );
+    }
+  } else if (hub) {
+    w.orrery.rotation.z = 0;
+    w.orrery.scale.setScalar(0.85);
+  }
+  const sweep = final * sin((w.finale || 0) * 1.42) * 2.34;
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = Math.atan2(sweep, z + 4.19);
+  camera.position.set(camX + sweep + shake * sin(t * 99), camY + y + shake * cos(t * 131), z - camD);
+  camera.rotation.x = hub
+    ? -0.168 - camD * 0.031 + final * 0.008
+    : mix(w.night || w.hot ? -0.362 : -0.404, -0.235, reveal) + climb * 0.029 + chase * 0.019;
+  camera.rotation.z = chase * sin(w.time * 3) * 0.008;
   sun.target.position.set(0, 0, -Math.round((camD + (hub ? 3 : 6)) * 16) / 16);
   sun.position.copy(sun.target.position).add(V(-9, 15, 7));
-  const win = mode === 'victory' || mode === 'won';
+
   if (win) {
     const a = -p.yaw;
     p.yaw += Math.atan2(sin(a), cos(a)) * (1 - Math.exp(-dt * 9));
   }
-  hero.actor.position.set(p.x, p.y + (win ? abs(sin(t * 6)) * 0.491 : 0), -p.d);
+  hero.actor.position.set(
+    p.x,
+    p.y +
+      (win && w.id === 1 ? abs(sin(winningTime * 6)) * 0.591 : win && w.hot ? 0.113 * abs(sin(winningTime * 5)) : 0),
+    -p.d,
+  );
   hero.actor.rotation.y = p.yaw;
-  hero.pose(t, dt, min(1, Math.hypot(p.vx, p.vd) / 6), p.vy, p.ground, p.spin, p.squash, p.hurt, win);
+  hero.pose(t, dt, min(1, Math.hypot(p.vx, p.vd) / 6), p.vy, p.ground, p.spin, p.squash, p.hurt, win || !!final, {
+    id: w.id,
+    flip: p.flip,
+    wind: w.hot ? p.d > 134 && p.d < 181 : !hub && p.d > 67 && p.d < 119,
+    stumble: p.rebound || 0,
+    falling: p.y < (p.floor?.y || 0) - 0.396,
+    celebrate: winningTime,
+  });
   const floor = hub
     ? Math.hypot(p.x, p.d) < 1.9
       ? 0.158
@@ -474,7 +710,7 @@ function display(dt) {
   shade.position.set(p.x, (floor || 0) + 0.039, -p.d);
   landing.position.copy(shade.position);
   for (const fn of w.anim) fn(t, dt);
-  effects(dt);
+
   if (w.id && w.time > 1.527) $('#heading').style.opacity = 0;
   if (toastTime > 0 && (toastTime -= dt) <= 0) {
     $('#toast').style.opacity = 0;
@@ -485,11 +721,11 @@ function display(dt) {
     for (const obj of w.root.children) {
       if (obj.userData.range !== undefined) {
         const ahead = obj.userData.range - camD;
-        obj.visible = ahead >= -13 && ahead <= 34;
+        obj.visible = ahead >= (obj.userData.near ?? -13) && ahead <= (obj.userData.far ?? 34);
       }
     }
     for (const a of w.items) {
-      a.g.visible = !a.taken && a.d - camD < 32 && a.d - camD > -9;
+      if (a.g) a.g.visible = !a.taken && a.d - camD < 32 && a.d - camD > (a.type === 'crusher' ? -1.35 : -6);
     }
   }
   renderer.render(scene, camera);
@@ -497,9 +733,9 @@ function display(dt) {
 function dialog(win) {
   clearKeys();
   mode = win ? 'won' : 'paused';
-  const all = records[1]?.won && records[2]?.won;
+  const all = keysFound() === 3;
   $('#trophy').hidden = !win;
-  $('#badge').textContent = win ? (all ? '2 VAN 2 SLEUTELS' : '1 VAN 2 SLEUTELS') : names[w.id].toUpperCase();
+  $('#badge').textContent = win ? keysFound() + ' VAN 3 SLEUTELS' : names[w.id].toUpperCase();
   $('h1').textContent = win ? (all ? 'Schat compleet!' : 'Sleutel binnen!') : 'Pauze';
   $('#desc').innerHTML = win
     ? names[w.id] +
@@ -508,13 +744,20 @@ function dialog(win) {
       ' / ' +
       w.total +
       ' munten</b><br>' +
+      relicCount(p.relics) +
+      ' / 3 zonnerelicten · ' +
       (p.damage ? '' : 'Zonder schade! ') +
-      (p.coins === w.total ? 'Alle munten!' : 'Record  ' + records[w.id].best + ' / ' + w.total)
+      (p.coins === w.total ? 'Alle munten!' : 'Record  ' + records[w.id].best + ' / ' + w.total) +
+      '<br>' +
+      w.time.toFixed(1) +
+      ' s · Beste tijd ' +
+      records[w.id].time.toFixed(1) +
+      ' s'
     : '<b>WASD of pijltjes</b> om te lopen<br><b>Spatie</b> om te springen<br><b>X</b> voor een draaiaanval<br><br>' +
       (w.id
         ? 'Draai tegen vijanden en tonnen of land erop. Pak de zonnesleutel aan het eind.'
-        : 'Kies een poort en vind beide sleutels.' +
-          [1, 2]
+        : 'Vind alle drie de sleutels.' +
+          [1, 2, 3]
             .map((n) =>
               records[n]?.won
                 ? '<br><b>' +
@@ -523,7 +766,10 @@ function dialog(win) {
                   records[n].best +
                   ' / ' +
                   records[n].total +
-                  (records[n].perfect ? ' ★' : '')
+                  (records[n].perfect ? ' ★' : '') +
+                  ' · ' +
+                  relicCount(records[n].relics) +
+                  ' ◆'
                 : '',
             )
             .join(''));
@@ -547,7 +793,7 @@ function pause() {
 }
 $('#pause').onclick = pause;
 $('#primary').onclick = resume;
-$('#again').onclick = () => transition(w.id);
+$('#again').onclick = () => transition(w.id, true);
 $('#home').onclick = () => transition(0);
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || !w) return;
@@ -582,11 +828,19 @@ function frame(now) {
   const dt = clamp((now - last) * 0.001, 0, 0.09);
   last = now;
   if (mode === 'paused' || mode === 'won' || mode === 'change') return;
-  if (mode === 'play') {
+  if (mode === 'play' && w.finale !== undefined) {
+    w.finale += dt;
+    if (w.finale > 4.42) {
+      delete w.finale;
+      $('#logo').classList.remove('hide');
+      notify('De Zonnetempel ontwaakt!', 2.58);
+      clearKeys();
+    }
+  } else if (mode === 'play') {
     const steps = Math.ceil(dt * 120);
     for (let i = 0; i < steps && mode === 'play'; i++) physics(dt / steps);
   }
-  if (mode === 'victory' && (winningTime += dt) > 1.53) dialog(true);
+  if (mode === 'victory' && (winningTime += dt) > 2.45) dialog(true);
   display(dt);
   if (dt > 0.022) slow++;
   else slow = max(0, slow - 2);
