@@ -1,3 +1,4 @@
+import { completion } from './treasure.js';
 export const $ = (s) => document.querySelector(s);
 export function logo() {
   const c = $('#logo').getContext('2d');
@@ -87,7 +88,9 @@ export function stats(w, p, records) {
     ? '<div class="pill">' +
       icon('key') +
       [1, 2, 3, 4, 5].filter((n) => records[n]?.won).length +
-      '<small>/ 5</small></div>'
+      '<small>/ 5</small></div><div class="pill charm">' +
+      completion(records) +
+      '%</div>'
     : w.boss
       ? lives
       : lives +
@@ -98,5 +101,9 @@ export function stats(w, p, records) {
         w.total +
         '</small></div><div class="pill charm">◆ ' +
         relicCount(p.relics) +
-        '<small>/ 3</small></div>';
+        '<small>/ 3</small></div><div class="pill boxes"><i></i>' +
+        p.boxes +
+        '<small>/ ' +
+        w.boxTotal +
+        '</small></div>';
 }

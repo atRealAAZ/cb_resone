@@ -131,17 +131,23 @@ function emperor(root) {
     body,
     diadem,
     shade,
-    pose(t, attack, dizzy, run) {
+    pose(t, attack, dizzy, run, temper = 0, laugh = 0, admire = 0) {
       head.rotation.x = 0.066 * sin(t * 3) + 0.481 * dizzy - 0.21 * attack;
       head.rotation.z = sin(t * 12) * 0.181 * dizzy;
       head.position.y = 3.724 + 0.096 * cos(3 * t);
-      jaw.position.y = -0.381 - 0.234 * attack - 0.091 * dizzy;
+      head.rotation.z += 0.15 * admire + 0.063 * temper * sin(t * 31);
+      head.rotation.x -= 0.27 * laugh + 0.081 * temper;
+      diadem.rotation.z = 0.125 * admire * sin(t * 6) + 0.243 * dizzy * sin(t * 12);
+      head.position.y += 0.135 * laugh * sin(t * 21);
+      jaw.position.y = -0.381 - laugh * (0.19 + 0.166 * sin(t * 21)) - 0.234 * attack - 0.091 * dizzy;
       for (let i = 0; i < 2; i++) {
         const s = i ? 1 : -1;
         eyes[i].scale.y = max(0.081, min(1, abs((t % 3.814) - 1.4) * 14)) * (1 - 0.74 * dizzy);
-        brows[i].rotation.z = s * (0.366 + 0.118 * attack - 0.662 * dizzy);
+        brows[i].rotation.z = s * (0.366 + 0.231 * temper + 0.118 * attack - 0.662 * dizzy);
         arms[i].rotation.z = s * (0.351 + 0.08 * sin(t * 2) + attack * (i ? 0.46 : 1.582));
         arms[i].rotation.x = -0.267 - attack * 1.12 + s * run * sin(t * 16);
+        arms[i].rotation.z += s * (i * admire * 1.83 + temper * 0.124);
+        arms[i].rotation.x -= 0.44 * laugh + 0.36 * admire;
         feet[i].rotation.x = s * run * 0.871 * sin(t * 16);
       }
     },
@@ -234,7 +240,13 @@ export function arena(w, p, startPhase, hit, complete, save) {
     star(j, lemon, 0, 2, 2.278, 0.562);
     star(daze, shine, 1.48 * sin((i * PI) / 2), 5.584, 1.48 * cos((i * PI) / 2), 0.296);
   }
-  const props = [mark, wave, strike, line, beam, core, shield, daze];
+  const seal = group(g);
+  hoop(seal, ice, 0, 0.108, 0, 1.14, 0.073, 32);
+  hoop(seal, shine, 0, 0.145, 0, 0.897, 0.043, 28);
+  star(seal, lemon, 0, 1.18, 0, 0.672, 0.45, 8);
+  disc(seal, ice, 0, 1.18, 0.083, 0.32);
+  glow(seal, 0x24faff, 0, 1.21, 0, 2.833);
+  const props = [seal, mark, wave, strike, line, beam, core, shield, daze];
   props.forEach((a) => baked(a));
   const state = { phase: startPhase, hits: 0, round: 0, clock: 0, climb: false };
   function hint(text) {
@@ -252,6 +264,12 @@ export function arena(w, p, startPhase, hit, complete, save) {
   function reset() {
     state.hits = 0;
     state.round = 0;
+    state.seek = null;
+    state.rest = 0;
+    state.tempo = 1;
+    state.change = w.time;
+    state.miss = false;
+    state.scored = false;
     state.clock = 0;
     state.climb = false;
     state.deflect = false;
@@ -311,7 +329,9 @@ export function arena(w, p, startPhase, hit, complete, save) {
       s.lock = null;
       s.fire = null;
     }
-    s.clock += dt;
+    // Stop the attack clock during each seal hunt. The changing target is always on solid ground.
+    const delta = dt * s.tempo;
+    if (!s.seek && s.rest <= 0) s.clock += delta;
     const t = s.clock,
       len = hard ? 14.1 : shielded ? 16.8 : 16.1;
     props.forEach((a) => (a.visible = false));
@@ -320,9 +340,13 @@ export function arena(w, p, startPhase, hit, complete, save) {
     isles.forEach((v, i) => {
       v.visible = phase > 1;
       const u = (t + i * 0.86) % 6;
-      v.position.y = hard && i !== 0 && i !== 4 && !s.climb && u > 4 ? -min(9, (u - 4) * 9, (6 - u) * 9) : 0;
+      v.position.y =
+        hard && !s.seek && s.rest <= 0 && i !== 0 && i !== 4 && !s.climb && u > 4
+          ? -min(9, (u - 4) * 9, (6 - u) * 9)
+          : 0;
       v.rotation.y = w.time * 0.181;
-      v.scale.y = hard && i !== 0 && i !== 4 && u > 3 && u < 4 ? 0.911 + 0.087 * sin(t * 32) : 1;
+      v.scale.y =
+        hard && !s.seek && s.rest <= 0 && i !== 0 && i !== 4 && u > 3 && u < 4 ? 0.911 + 0.087 * sin(t * 32) : 1;
     });
     stairs.forEach((v, i) => {
       v.visible = s.climb;
@@ -332,9 +356,31 @@ export function arena(w, p, startPhase, hit, complete, save) {
     let attack = 0,
       dizzy = 0,
       running = 0;
-    const prev = t - dt;
+    const prev = t - delta;
     b.position.set(0, 0, -4.855);
     b.rotation.set(0, 0, 0);
+    const fury = (phase - 1) * 0.34 + s.hits * 0.092;
+    if (s.seek || s.rest > 0) {
+      const cross = s.seek;
+      king.pose(w.time, 0, 0, 0, fury, s.miss ? 1 : 0, s.miss ? 0 : 1);
+      if (cross) {
+        hint('Spring naar het turquoise zonnezegel!');
+        seal.visible = true;
+        seal.position.set(cross[0], 0.081 + 0.067 * sin(6 * w.time), -cross[1]);
+        seal.rotation.y = 0.51 * sin(w.time * 4);
+        if (Math.hypot(p.x - cross[0], p.d - cross[1]) < 1.38 && p.ground) {
+          effect('secret');
+          w.burst(p.x, 1, p.d, 24, [gold, lemon, 0x42ffff], 0.132, 1.86);
+          s.seek = null;
+          s.rest = 1.99;
+          s.tempo = 1 + 0.068 * sin(w.time + phase);
+        }
+      } else {
+        hint('Terug naar de binnenring!');
+        s.rest -= dt;
+      }
+      return;
+    }
     if (s.climb) {
       hint('Spring via de drie schijven • Draai tegen de kroon!');
       b.position.set(0, -0.522, -6.771);
@@ -345,7 +391,10 @@ export function arena(w, p, startPhase, hit, complete, save) {
     }
     const impact = hard ? 2.36 : 3.04;
     hint(shielded ? 'Ontwijk de meteoor • Spring over de straal' : 'Blijf uit de rode cirkel • Spring over de golf');
-    if (t >= impact - 1.42 && !s.aim) s.aim = [p.x, p.d];
+    if (t >= impact - 1.42 && !s.aim) {
+      s.aim = [p.x, p.d];
+      effect('warning');
+    }
     if (s.aim && t < impact + 0.35) {
       const [x, d] = s.aim;
       mark.visible = t < impact;
@@ -418,7 +467,10 @@ export function arena(w, p, startPhase, hit, complete, save) {
     } else {
       const charge = hard ? 8.72 : 9.55;
       if (t > charge - 1.711) {
-        if (!s.lock) s.lock = [p.x, p.d];
+        if (!s.lock) {
+          s.lock = [p.x, p.d];
+          effect('warning');
+        }
         const [x, d] = s.lock,
           dist = Math.hypot(x, 4.855 - d);
         const u = ramp(t, charge, charge + 0.914) - ramp(t, len - 2.43, len - 0.418);
@@ -430,7 +482,7 @@ export function arena(w, p, startPhase, hit, complete, save) {
         b.rotation.y = line.rotation.y * (1 - u);
         running = t > charge && t < charge + 0.914 ? 1 : 0;
         const r = Math.hypot(p.x - b.position.x, p.d + b.position.z);
-        if (running && r < 1.161) return hit('enemy');
+        if (running && r < 1.161) return hit('aurax');
         if (t < charge + 0.914) {
           attack = 1;
           hint('Wijk opzij voor de stormaanval!');
@@ -449,15 +501,24 @@ export function arena(w, p, startPhase, hit, complete, save) {
       dizzy = 1;
       b.rotation.z = 0.087 * sin(17 * t);
     }
-    king.pose(w.time, attack, dizzy, running);
+    const laugh = t > len - 2.27 && !s.scored ? 1 : 0;
+    king.pose(w.time, attack, dizzy, running, fury + (s.scored ? 0.57 : 0), laugh, t < 1 ? 1 - t : 0);
     if (t >= len) {
       s.clock = 0;
       s.round++;
       if (hard && s.hits === 3) s.climb = true;
+      else {
+        s.miss = !s.scored;
+        const axis = [2, 5, 7, 3, 6, 1, 0][(s.round + phase * 2) % 7];
+        const dest = isles[p.x > 0.8 ? (8 - axis) % 8 : axis];
+        s.seek = [dest.position.x, -dest.position.z];
+        effect('gear');
+      }
     }
   }
   function ending(time) {
     props.forEach((a) => (a.visible = false));
+    king.pose(time, 0, 1, 0);
     king.diadem.visible = false;
     king.shade.visible = false;
     b.position.y = -0.51 - ramp(time, 0, 1.82) * 10;

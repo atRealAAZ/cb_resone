@@ -133,7 +133,7 @@ function atmosphere(w) {
   const sea = mesh(root, geo, seaMat);
   sea.castShadow = false;
   w.anim.push((t) => {
-    sea.position.z = w.camera.position.z;
+    sea.position.z = w.camera.position.z + 28 * (1 - Math.cos(w.camera.rotation.y));
     seaMat.uniforms.clock.value = t;
   });
   if (!night) {
@@ -159,6 +159,7 @@ function atmosphere(w) {
       }
     bake(distance, false, false);
     w.anim.push(() => {
+      distance.rotation.y = w.camera.rotation.y;
       distance.position.z = w.camera.position.z * 0.993;
       distance.visible = w.id !== 1 || distance.position.z > -108 || distance.position.z < -213;
     });
@@ -182,8 +183,8 @@ function atmosphere(w) {
     for (let i = 0; i < a.count; i++) {
       let z = a.getZ(i),
         y = a.getY(i) + dt * (hot ? 1.38 : 0.32) * (1 + 0.45 * cos(i));
-      if (z > w.camera.position.z) z -= 29;
-      if (z < w.camera.position.z - 29) z += 29;
+      const far = w.camera.position.z + 14.5 * (1 - cos(w.camera.rotation.y));
+      z -= Math.ceil((z - far) / 29) * 29;
       a.setXYZ(i, a.getX(i) + 0.33 * dt * cos(t + i), y > 10 ? -2 : y, z);
     }
     a.needsUpdate = true;
@@ -223,7 +224,7 @@ function leaf(g, c, a, size, pitch, width = 1) {
     m.scale.set(size * width, size, size);
   }
 }
-function bush(g, x, y, z, s, flowers = false) {
+export function bush(g, x, y, z, s, flowers = false) {
   const p = group(g, x, y, z);
   p.scale.setScalar(s);
   for (let j = 0; j < 9; j++)
@@ -238,7 +239,7 @@ function bush(g, x, y, z, s, flowers = false) {
       ball(f, lemon, 0, 0, 0.074, 0.084, 0.084, 0.073, 7);
     }
 }
-function palm(g, x, y, z, s, lean) {
+export function palm(g, x, y, z, s, lean) {
   const p = group(g, x, y, z);
   p.scale.setScalar(s);
   for (let j = 0; j < 10; j++) {
@@ -259,7 +260,7 @@ function palm(g, x, y, z, s, lean) {
   for (let j = 0; j < 5; j++)
     ball(cap, j % 2 ? bark : trunk, 0.27 * sin(j * 1.3), -0.19, 0.27 * cos(j * 1.3), 0.238, 0.28, 0.238, 8);
 }
-function falls(w, x, z, h, width) {
+export function falls(w, x, z, h, width) {
   const g = group(w.root, x, -2.37, z),
     c = lit(0x44d4ed);
   g.userData.range = -z;
@@ -283,13 +284,15 @@ function falls(w, x, z, h, width) {
     a.castShadow = false;
     const foam = ball(g, 0xb7ffff, rand(-0.57, 0.57) * width, 0, 0.22, 0.52, 0.52, 0.52, 8);
     w.anim.push((t) => {
+      if (!g.visible) return;
       a.position.y = 0.57 + (h - 1.17) * (1 - ((t * 0.69 + j * 0.32) % 1));
       foam.position.y = 0.12 + 0.21 * sin(5 * t + j);
     });
   }
   bake(g, false);
+  return g;
 }
-function idol(p, x, y, z, s) {
+export function idol(p, x, y, z, s) {
   const g = group(p, x, y, z);
   g.scale.setScalar(s);
   for (let i = 0; i < 3; i++)
@@ -393,7 +396,7 @@ function surroundings(w) {
     if (w.hot) bake(g, false, false, true);
   }
 }
-function lamp(g, x, y, z) {
+export function lamp(g, x, y, z) {
   cyl(g, bark, x, y + 0.55, z, 0.08, 0.119, 1.1, 8);
   cyl(g, gold, x, y + 1, z, 0.16, 0.1, 0.15, 8);
   cyl(g, light, x, y + 1.22, z, 0.112, 0.156, 0.32, 8);
@@ -683,7 +686,7 @@ export function gateway(w, id, x, z, done) {
   });
   return p;
 }
-function mosaic(g, x, y, z, r) {
+export function mosaic(g, x, y, z, r) {
   const p = group(g, x, y, z);
   p.scale.setScalar(r);
   cyl(p, 0x8e573d, 0, 0, 0, 1, 1, 0.032, 48);
@@ -833,10 +836,48 @@ export function plaza(w, records) {
     for (let j = 0; j < 4; j++)
       box(g, j % 2 ? teal : bronze, s * 11.52, 0.33 * j, -8.84 - j * 0.594, 4, 0.91, 0.846);
     falls(w, s * 8.98, -10.628, 6.592, 1.12);
+    const pool = group(w.root, s * 9.39, 0.069, -9.41);
+    cyl(pool, 0x098897, 0, 0, 0, 1.634, 1.754, 0.114, 24);
+    hoop(pool, gold, 0, 0.06, 0, 1.726, 0.093, 32);
+    const ripple = hoop(pool, aqua, 0, 0.075, 0, 1.17, 0.029, 32);
+    w.anim.push((t) => ripple.scale.setScalar(0.81 + 0.37 * sin(t * 2)));
     const sentry = group(w.root, s * 9.267, 1.51, -7.849);
     idol(sentry, 0, 0, 0, 1.416);
     bake(sentry);
     w.anim.push((t) => (sentry.rotation.y = -s * 0.69 + 0.147 * sin(t + count)));
+  }
+  // The two small guardians keep the wardrobe and the trophy case.
+  for (const s of [-1, 1]) {
+    const altar = group(w.root, s * 5.24, 0.06, -1.66);
+    cyl(altar, bronze, 0, 0.138, 0, 1, 1.18, 0.266, 16);
+    hoop(altar, gold, 0, 0.28, 0, 0.939, 0.076);
+    idol(altar, 0, 0.26, 0, 0.61);
+    const crest = group(w.root, s * 5.24, 2.1, -1.66);
+    if (s < 0) {
+      cyl(crest, ink, 0, 0, 0, 0.639, 0.68, 0.069, 24);
+      cyl(crest, ink, 0, 0.17, 0, 0.371, 0.435, 0.352, 24);
+      hoop(crest, red, 0, 0.117, 0, 0.424, 0.058);
+      star(crest, gold, 0, 0.15, 0.465, 0.128);
+    } else {
+      cyl(crest, gold, 0, 0, 0, 0.48, 0.179, 0.49, 12);
+      for (const d of sides) ring(crest, gold, d * 0.414, 0.122, 0, 0.161, 0.049);
+      cyl(crest, bronze, 0, -0.353, 0, 0.102, 0.279, 0.217, 14);
+      star(crest, lemon, 0, 0.02, 0.393, 0.21);
+      for (let j = 0; j < 5; j++) {
+        const obtained = records[j + 1]?.won;
+        star(g, obtained ? gold : bronze, 5.24 + (j - 2) * 0.336, 0.312, -0.639, 0.157);
+      }
+    }
+    bake(altar);
+    bake(crest);
+    w.anim.push((t, dt) => {
+      if (s === w.shrine) w.salute = max(0, (w.salute || 0) - dt);
+      const near = s === w.shrine;
+      altar.rotation.y = -s * 0.529 + (near ? 0.52 * sin(5 * t) : 0);
+      crest.position.y = 2.04 + 0.103 * sin(t * 3) + (near ? 0.178 : 0);
+      crest.rotation.y = near ? t * 3.71 : 0.38 * sin(t * 2);
+      crest.rotation.z = near ? (w.salute || 0) * 6.283 : -s * 0.14;
+    });
   }
   const hub = group(w.root, 0, 6.91, -13.064);
   w.orrery = hub;
@@ -1084,7 +1125,7 @@ export function marker(w, d, y, x = 0) {
 }
 
 // Landmarks give each stretch of the course its own silhouette.
-function festoon(g, x1, z1, x2, z2, y, hot) {
+export function festoon(g, x1, z1, x2, z2, y, hot) {
   const n = 14,
     point = (i) => [x1 + ((x2 - x1) * i) / n, y - sin((PI * i) / n) * 1.194, z1 + ((z2 - z1) * i) / n];
   for (let i = 0; i < n; i++) {
@@ -1207,7 +1248,7 @@ const neon = lit(0x94f8ff),
   orchid = lit(0xff93e8),
   hazard = lit(0xff4626);
 const sides = [-1, 1];
-function crystal(g, x, y, z, size, c = amethyst) {
+export function crystal(g, x, y, z, size, c = amethyst) {
   const p = group(g, x, y, z);
   p.scale.setScalar(size);
   cyl(p, c, 0, 0.47, 0, 0.219, 0.121, 0.94, 5);
@@ -1455,7 +1496,7 @@ function hall(w, d) {
   if (h) bake(g, false, false, true);
 }
 
-function observatory(g, x, y, z, size) {
+export function observatory(g, x, y, z, size) {
   const p = group(g, x, y, z);
   p.scale.setScalar(size);
   cyl(p, midnight, 0, -1.69, 0, 2.38, 2.86, 6.851, 14);
@@ -1474,7 +1515,7 @@ function observatory(g, x, y, z, size) {
   stick(p, gold, [2.32, 4.213, 2.524], [2.58, 4.43, 2.768], 0.664);
   stick(p, neon, [2.55, 4.429, 2.756], [2.618, 4.467, 2.808], 0.433);
 }
-function harbor(w, d) {
+export function harbor(w, d) {
   const g = group(w.root, 0, 0, -d);
   g.userData.range = d;
   const port = d < 60 || (d > 118 && d < 155);
@@ -1533,7 +1574,7 @@ function harbor(w, d) {
   bake(g, false, false, true);
 }
 
-function skiff(w, d, side) {
+export function skiff(w, d, side) {
   const g = group(w.root, 4.883 * side, -2.16, -d);
   g.userData.range = d;
   for (let i = 0; i < 4; i++) {

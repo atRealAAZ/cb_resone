@@ -61,8 +61,8 @@ export function coinBatch(w, prototype) {
   w.anim.push(() => {
     batch.count = 0;
     for (const a of coins) {
-      const ahead = a.d + w.camera.position.z;
-      if (a.taken || ahead > 39 || ahead < 1) continue;
+      const ahead = a.d - w.focus;
+      if (a.taken || ahead > 39 || ahead < -14) continue;
       obj.position.set(a.ride?.x ?? a.x, a.y + 0.126 * sin(w.time * 3.46 + a.d), -a.d);
       obj.rotation.y = w.time * 2.56 + a.d * 0.419;
       obj.updateMatrix();

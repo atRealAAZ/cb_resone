@@ -110,7 +110,7 @@ function mill(w, x, d) {
     if (g.visible) rotor.rotation.z = t * 0.656 + d;
   });
 }
-function airBalloon(w, x, d, c) {
+export function airBalloon(w, x, d, c) {
   const g = zone(w, d, x);
   for (let i = 0; i < 12; i++) {
     const a = (i * PI) / 6;
@@ -130,7 +130,7 @@ function airBalloon(w, x, d, c) {
     }
   });
 }
-function sphinx(g, x, y, z, scale) {
+export function sphinx(g, x, y, z, scale) {
   const m = group(g, x, y, z);
   m.scale.setScalar(scale);
   box(m, ink, 0, 0.37, 0, 2.531, 0.755, 2, 0.157);

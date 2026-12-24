@@ -1,3 +1,4 @@
+import { extend } from './trails.js';
 import { guardian, event } from './heights.js';
 import {
   PI,
@@ -135,7 +136,7 @@ function enemy(w, x, d, y, range, speed) {
     feet.push(foot);
   }
   bake(m);
-  const a = { type: 'enemy', x, d, y, g, origin: x, range, speed };
+  const a = { type: 'enemy', species: hot ? 'beetle' : 'crab', x, d, y, g, origin: x, range, speed };
   w.items.push(a);
   a.update = (t) => {
     const f = t * speed + d;
@@ -342,6 +343,7 @@ export function course(w) {
   else if (w.id === 4) mountain(w);
   else eclipse(w);
   if (w.id <= 3) refine(w);
+  extend(w, coin);
   for (const a of w.items)
     if (a.type === 'coin')
       a.ride = w.floors.find((f) => f.travel && f.start < a.d && a.d < f.end && Math.abs(f.base - a.x) < 1.9);

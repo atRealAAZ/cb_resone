@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>Rocco en de Zonnesleutels</title>
+    <title>Rocco en de Zonnesleutels 4.0</title>
     <style>
       @font-face {
         font-family: Lilita;
@@ -547,6 +547,99 @@
           line-height: 1.37;
         }
       }
+
+      #perf {
+        position: absolute;
+        left: 2%;
+        bottom: 4%;
+        padding: 8px 13px;
+        background: #1a1025ea;
+        white-space: pre;
+        font: 13px/1.5 monospace;
+        border-radius: 8px;
+        color: #8effed;
+      }
+      #runTime {
+        position: absolute;
+        right: 2.6%;
+        top: calc(3.4% + 3.2em);
+        font-variant-numeric: tabular-nums;
+        color: #ffdd68;
+      }
+      .boxes i {
+        width: 1.03em;
+        height: 0.93em;
+        border: 0.13em solid #ffc872;
+        border-radius: 0.16em;
+        background: linear-gradient(45deg, transparent 42%, #fffda4 44% 56%, transparent 58%), #a84922;
+        box-shadow: 0 0.075em #833720;
+      }
+      #panel {
+        background: linear-gradient(164deg, #482549, #21132e 71%);
+        border-color: #f8bc60;
+        box-shadow:
+          0 12px 0 #190d22aa,
+          inset 0 0 0 0.23em #32152c;
+      }
+      #panel button:hover {
+        border-color: #ffde75;
+        filter: brightness(1.13);
+      }
+      #panel button:focus-visible {
+        outline: 2px solid #6dfce4;
+      }
+      #desc td {
+        padding: 0 0.19em;
+      }
+      #desc table {
+        margin: 0.5em 0;
+        line-height: 1.56;
+      }
+      #desc tr:nth-child(odd) {
+        background: #ffffff0b;
+      }
+      #desc strong {
+        color: #7df6ff;
+      }
+      #panel #dress {
+        border-color: #50c4bb;
+        color: #89ffdf;
+      }
+      #logo.intro:not(.hide) {
+        animation: stamp 2.5s cubic-bezier(0.36, 0.02, 0.28, 1) both;
+      }
+      @keyframes stamp {
+        0% {
+          opacity: 0;
+          transform: translateY(-106%) rotate(-12deg);
+        }
+        21% {
+          opacity: 1;
+          transform: translateY(25%) rotate(6deg) scale(1.19);
+        }
+        32%,
+        63% {
+          transform: rotate(-4deg) scale(1.09);
+        }
+        100% {
+          transform: none;
+        }
+      }
+      #dialog:not([hidden]) #panel {
+        animation: appear 0.24s ease-out;
+      }
+      @keyframes appear {
+        from {
+          transform: translateY(2em) scale(0.93);
+          opacity: 0;
+        }
+      }
+      @media (max-width: 700px) {
+        #stats {
+          font-size: 0.77em;
+          gap: 0.31em;
+        }
+      }
     </style>
   </head>
   <body>
@@ -593,6 +686,8 @@
           /></svg
         ><i><b></b></i><span></span>
       </div>
+      <div id="runTime" class="pill" hidden></div>
+      <output id="perf" hidden></output>
       <div id="track" hidden></div>
       <button id="music" aria-label="Muziek" aria-pressed="true">
         <svg viewBox="0 0 24 24"><path d="M8 17V4L22 1V16a4 3.5 0 1 1-3-3.4V7L11 9V18a4.5 3.6 0 1 1-3-3.4Z" /></svg>
@@ -620,7 +715,8 @@
             <label>Muziek · M<input type="range" min="0" max="100" id="musicVol" /></label
             ><label>Effecten<input type="range" min="0" max="100" id="effectsVol" /></label>
           </div>
-          <button id="primary"></button><button id="again">Opnieuw spelen</button
+          <button id="primary"></button><button id="trial" hidden>Tijdrit • T</button
+          ><button id="dress" hidden></button><button id="again">Opnieuw spelen</button
           ><button id="home">Naar Zonneplein</button>
         </div>
       </div>

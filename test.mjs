@@ -11,7 +11,10 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage({ viewport: { width: 720, height: 450 } });
-page.on('pageerror', (err) => errors.push(err.message));
+page.on('pageerror', (err) => {
+  console.error(err);
+  errors.push(err.message);
+});
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
@@ -97,13 +100,18 @@ try {
           source +
           `
       window.state=()=>({mode,id:w.id,open:!!w.open,phase:w.fight?.state.phase,damage:p.damage,deaths:p.deaths,cause:p.dead?.type,
-        d:p.d,coins:p.coins,checkpoint:p.checkpoint,keys:keysFound(),finale:w.finale!==undefined,
+        trial:w.trial,d:p.d,elapsed:w.elapsed,coins:p.coins,checkpoint:p.checkpoint,keys:keysFound(),finale:w.finale!==undefined,
         memory:{...renderer.info.memory},records});
       window.tick=count=>{for(let i=0;i<count&&mode==='play';i++)physics(1/120)};
       window.finish=()=>{winningTime=w.boss?7.51:3.72;frame(last+47)};
       window.showWin=n=>{winningTime=n;display(.04)};
       window.reveal=()=>{if(w.finale!==undefined){w.finale=2;display(.01);w.finale=4.4;frame(last+47)}};
+      window.runTrail=${runTrail.toString()};
+      window.checkBonus=${checkBonus.toString()};
+      window.checkChests=${checkChests.toString()};
       window.playCourse=${drive.toString()};
+      window.checkOpponents=${checkOpponents.toString()};
+      window.checkCollection=${checkCollection.toString()};
       window.checkSpurs=${checkSecrets.toString()};
       window.duel=${duel.toString()};
       window.checkSpawns=${checkSpawns.toString()};
@@ -111,10 +119,11 @@ try {
       window.fatal=type=>hit(type);
       window.die=dt=>{dying(dt);display(.016)};
       window.checkAudio=async()=>{
-        for(const n of [0,1,2,3,4,5,6,7,8]){
+        for(const n of [1,2,3,4,5,6,7,8,0]){
           const before=soundTest.notes;
           soundscape(n);
-          await new Promise(resolve=>setTimeout(resolve,240));
+          const until=performance.now()+3000;
+          while(soundTest.notes<=before&&performance.now()<until)await new Promise(resolve=>setTimeout(resolve,50));
           if(soundTest.notes<=before)throw Error('Missing score '+n)
         }
         soundscape(0)
@@ -167,21 +176,42 @@ try {
   await page.waitForFunction(() => soundTest.notes > 0);
   await page.evaluate(() => checkAudio());
   console.log('All seven music tracks and both short cues produced notes');
-  const memory = [];
+  const memory = [],
+    species = new Set();
+  await page.keyboard.press('F3');
+  assert.equal(await page.locator('#perf').isVisible(), true);
+  await page.keyboard.press('F3');
   for (const id of [1, 2, 3, 4, 5]) {
     await portal(id);
     if (id === 1) {
-      await page.keyboard.down('ArrowUp');
+      await page.keyboard.down('ArrowLeft');
       await page.evaluate(() => tick(240));
-      await page.keyboard.up('ArrowUp');
+      await page.keyboard.up('ArrowLeft');
       const s = await state();
       assert.equal(s.cause, 'pit');
       assert.equal(s.deaths, 1);
       await page.keyboard.press('Space');
       assert.equal((await state()).mode, 'death');
       await page.evaluate(() => die(1.6));
-      assert.equal((await state()).d, 0);
-      for (const type of ['pit', 'wind', 'crush', 'sea', 'electric', 'spike', 'fire', 'lava', 'magic', 'enemy']) {
+      assert.equal((await state()).d, -552);
+      for (const type of [
+        'pit',
+        'wind',
+        'crush',
+        'sea',
+        'electric',
+        'spike',
+        'fire',
+        'lava',
+        'magic',
+        'enemy',
+        'explosion',
+        'plant',
+        'aurax',
+        'wheel',
+        'saw',
+        'plunge',
+      ]) {
         await page.evaluate((t) => {
           fatal(t);
           die(0.68);
@@ -192,8 +222,11 @@ try {
         assert.equal((await state()).mode, 'play');
       }
       await restart();
-      const checkpoint = await page.evaluate(() => playCourse(2));
-      assert.equal(checkpoint.checkpoint, 2);
+      const checkpoint = await page.evaluate(() => {
+        runTrail();
+        return playCourse(4);
+      });
+      assert.equal(checkpoint.checkpoint, 4);
       await page.evaluate(() => {
         fatal('enemy');
         die(1.6);
@@ -201,26 +234,39 @@ try {
       await boot();
       await portal(1);
       const continued = await state();
-      assert.equal(continued.checkpoint, 2);
+      assert.equal(continued.checkpoint, 4);
       assert.equal(continued.d, 65);
       assert.equal(continued.deaths, 1);
       assert.equal(continued.coins, checkpoint.coins);
       assert.ok(continued.damage);
       await restart();
-      console.log('Ten death sequences, skip gate, reload and restart passed');
+      console.log('Sixteen death sequences, skip gate, reload and restart passed');
     }
+    const room = await page.evaluate(() => checkBonus());
+    assert.ok(room.ok, JSON.stringify(room));
+    const boxes = await page.evaluate(() => checkChests());
+    assert.ok(boxes.ok, JSON.stringify(boxes));
+    await restart();
     const spurs = await page.evaluate(() => checkSpurs());
     assert.equal(spurs.length, 3);
     for (const a of spurs) assert.ok(a.taken && a.reached && a.returned, JSON.stringify(a));
+    for (const name of await page.evaluate(() => checkOpponents())) species.add(name);
     const spawns = await page.evaluate(() => checkSpawns());
-    assert.deepEqual(spawns, [true, true, true, true]);
+    assert.deepEqual(spawns, [true, true, true, true, true, true]);
     assert.ok(await page.evaluate(() => checkHazards()), 'hazard ' + id);
     await restart();
+    const intro = await page.evaluate(() => runTrail());
+    assert.ok(
+      intro.ok && intro.flag === 2 && intro.moves.includes('slide') && intro.moves.includes('side'),
+      JSON.stringify(intro),
+    );
+    if (id === 1) assert.ok(intro.moves.includes('reverse'));
+    if (id === 2 || id === 3) assert.ok(intro.moves.includes('ride'));
     const result = await page.evaluate(() => playCourse());
     assert.equal(result.mode, 'victory', JSON.stringify(result));
     assert.equal(result.deaths, 0);
     assert.ok(result.coins >= 40 && result.foes >= 3 && result.d >= [0, 237, 237, 237, 261, 269][id]);
-    assert.equal(result.checkpoint, 4);
+    assert.equal(result.checkpoint, 6);
     for (const k of [
       [],
       ['turn', 'bridge', 'raft', 'crack'],
@@ -230,7 +276,22 @@ try {
       ['sun', 'moon', 'dial', 'belt'],
     ][id])
       assert.ok(result.visited.includes(k), k);
+    await page.evaluate(() => finish());
+    await page.keyboard.press('t');
+    await page.waitForFunction(() => state().trial && state().mode === 'play');
+    await page.keyboard.down('w');
+    await page.evaluate(() => tick(95));
+    await page.keyboard.up('w');
+    await page.keyboard.press('r');
+    await page.waitForFunction(() => state().trial && state().mode === 'play' && state().elapsed === 0);
+    const trial = await page.evaluate(() => {
+      const a = runTrail();
+      return a.ok ? playCourse() : a;
+    });
+    assert.equal(trial.mode, 'victory', JSON.stringify(trial));
     const hub = await returnHome();
+    assert.ok(hub.records[id].trial <= [0, 125, 120, 122, 133, 158][id]);
+    console.log('Trial', id, hub.records[id].trial.toFixed(2));
     assert.equal(hub.keys, id);
     assert.equal(hub.open, id === 5);
     assert.equal(hub.finale, id === 3 || id === 5);
@@ -238,6 +299,8 @@ try {
     memory.push(hub.memory);
     console.log('World', id, 'complete, all flags, relic routes, hazards and reset passed', hub.memory);
   }
+  console.log('Enemy contacts', Array.from(species).join(', '));
+  assert.equal(species.size, 16);
   await boot();
   assert.equal((await state()).keys, 5);
   await portal(6);
@@ -267,6 +330,27 @@ try {
   assert.equal((await state()).keys, 5);
   assert.ok((await state()).records[6]?.won);
   assert.ok(memory.every((m) => m.textures < 80 && m.geometries < memory[0].geometries + 75));
+  assert.equal(await page.evaluate(() => checkCollection()), 4);
+  console.log('Medal boundaries, all suits and 100% ending passed');
+  // Simulate an existing 3.0 profile. Reload through the same save loader as the offline file.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'rocco-zonnesleutels-v1',
+      JSON.stringify({ 1: { best: 62, total: 78, won: true, perfect: true, time: 41.5, relics: 5 } }),
+    );
+    localStorage.setItem(
+      'rocco2-flag-1',
+      JSON.stringify({ checkpoint: 2, deaths: 1, damage: true, time: 14.2, taken: [] }),
+    );
+  });
+  await boot();
+  await portal(1);
+  const old = await state();
+  assert.equal(old.checkpoint, 4);
+  assert.equal(old.d, 65);
+  assert.equal(old.records[1].relics, 5);
+  assert.equal(old.records[1].time, 41.5);
+  assert.equal(old.keys, 1);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
   console.log('Aurax, saved phases, restart, ending and persistent records passed', win.time.toFixed(2) + 's');
@@ -311,7 +395,7 @@ function checkHazards() {
   for (let i = 0; i < 265 && mode === 'play'; i++) updateCourse(1 / 120);
   if (mode !== 'death') return false;
   dying(1.6);
-  return w.chase.front === null && p.d === w.flags[3].d;
+  return w.chase.front === null && p.d === w.flags[5].d;
 }
 
 function drive(stopAtFlag) {
@@ -364,7 +448,7 @@ function drive(stopAtFlag) {
   if (w.id >= 3) {
     lanes.length = jumps.length = attacks.length = 0;
   }
-  const landings = w.floors.filter((f) => f.width > 3 && (w.id >= 3 || f.end > 64));
+  const landings = w.floors.filter((f) => f.start >= -4 && f.width > 3 && (w.id >= 3 || f.end > 64));
   for (const f of landings.slice(0, -1))
     jumps.push(f.end - (f.end === 242 ? 0.108 : w.id === 5 && !f.radius ? 0.53 : 1.24));
   if (w.id === 4) jumps.push(84.49);
@@ -373,7 +457,7 @@ function drive(stopAtFlag) {
   jumps.sort((a, b) => a - b);
   attacks.push(
     ...w.items
-      .filter((a) => ['barrel', 'enemy'].includes(a.type) && !a.number && (a.d > 64 || w.id >= 3))
+      .filter((a) => ['barrel', 'enemy'].includes(a.type) && a.d >= 0 && !a.number && (a.d > 64 || w.id >= 3))
       .map((a) => a.d - 1.83)
       .sort((a, b) => a - b),
   );
@@ -461,7 +545,7 @@ function duel(until = 4) {
     else held.delete(code);
     window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
   }
-  for (let i = 0; i < 13600 && mode === 'play' && s.phase !== until; i++) {
+  for (let i = 0; i < 18000 && mode === 'play' && s.phase !== until; i++) {
     const t = s.clock,
       shield = s.phase === 2,
       hard = s.phase === 3,
@@ -471,14 +555,23 @@ function duel(until = 4) {
       !s.climb && ((t > impact - 1.26 && t < impact + 0.48) || (!shield && t > charge - 1.58 && t < charge + 0.992))
         ? 1.945
         : 0;
-    let dx = x - p.x - p.vx * 0.052;
+    let dx = (s.seek?.[0] ?? x) - p.x - p.vx * 0.052;
     press('KeyA', dx < -0.093);
     press('KeyD', dx > 0.093);
     const target = p.floor.y < 1.17 ? -0.491 : p.floor.y < 2.51 ? 2.504 : 5.499;
-    press('KeyW', s.climb && p.d < target - 0.316);
+    const dz = (s.seek?.[1] ?? -2.724) - p.d - p.vd * 0.052;
+    press('KeyW', s.climb ? p.d < target - 0.316 : dz > 0.092);
+    press('KeyS', !s.climb && dz < -0.092);
     const jump = shield ? [7.2] : hard ? [3.701, 5.578] : [4.55];
     if (s.round % 3 || (shield && s.round)) jump.push(shield ? 10.03 : hard ? 11.98 : 6.19);
-    press('Space', s.climb ? p.ground : jump.some((n) => t > n && t < n + 0.078));
+    press(
+      'Space',
+      s.seek || s.rest > 0
+        ? p.ground && Math.hypot(dx, dz) > 2.25 && (s.seek ? Math.hypot(dx, dz) < 5.3 : true)
+        : s.climb
+          ? p.ground
+          : jump.some((n) => t > n && t < n + 0.078),
+    );
     press('KeyX', s.climb ? p.y > 3.512 : t > (shield ? 12.475 : charge + 0.963));
     const n = s.hits;
     tick(2);
@@ -499,7 +592,9 @@ function duel(until = 4) {
     y: p.y,
   };
 }
+
 function checkSecrets() {
+  w.arrived = true;
   const press = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
   const results = [];
   for (const a of w.items.filter((item) => item.number)) {
@@ -534,4 +629,206 @@ function checkSecrets() {
     results.push({ reached, taken: a.taken, returned: p.floor === dest && p.ground, trace });
   }
   return results;
+}
+
+function runTrail(stopAtFlag) {
+  const held = new Set();
+  const hold = (code, on) => {
+    if (held.has(code) === on) return;
+    if (on) held.add(code);
+    else held.delete(code);
+    window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+  };
+  const tap = (key) => {
+    hold(key, true);
+    hold(key, false);
+  };
+  const land = w.routes.filter((f) => f.start >= start - 6 && f.kind !== 'vault');
+  let jumped = -1,
+    log = [],
+    moves = new Set();
+  for (let i = 0; i < 9900 && mode === 'play' && !w.arrived; i++) {
+    const { s, side, reverse, ride } = travelState(w, p);
+    const j = land.findIndex((f) => f.end > p.d),
+      f = land[j] || land.at(-1),
+      next = j < 0 ? null : land[j + 1];
+    const edge = f.end - p.d;
+    const gap = next && next.start - f.end > 1;
+    let target = (edge < 1.46 && next ? next : f).base;
+    if (s > 539 && s < 547) target = -1.72;
+    if (w.id === 3 && s >= 378 && s < 456) target = -2.21;
+    if (ride) target = 0;
+    const dx = (target - p.x - p.vx * 0.052) * (reverse ? -1 : 1);
+    const light = next?.phase && (w.time + (next.phase === 'sun' ? 0 : 4.1)) % 8.2;
+    const wait = light > 2.36 && light < 7.84 && edge < 2.1 && edge > 1.3;
+    hold('KeyW', !side && !wait);
+    hold('KeyD', side ? !wait : dx > 0.102);
+    hold('KeyA', !side && dx < -0.102);
+    const gate = w.items.find(
+      (a) => a.type === 'beam' && a.d > p.d && a.d - p.d < (a.kind === 'duck' ? 1.91 : ride ? 3.92 : 2.64),
+    );
+    if (gate?.kind === 'duck' && !p.slide) tap('KeyC');
+    if (p.ground && !wait && ((gap && edge < (f.radius ? 1.06 : 0.93) && jumped !== j) || gate?.kind === 'jump')) {
+      tap('Space');
+      jumped = j;
+    }
+    if (
+      !p.cool &&
+      w.items.some(
+        (a) =>
+          ['chest', 'enemy'].includes(a.type) &&
+          !a.taken &&
+          Math.abs(a.x - p.x) < 1.9 &&
+          a.d - p.d < 1.82 &&
+          a.d > p.d - 0.49 &&
+          a.kind !== 'spring',
+      )
+    )
+      tap('KeyX');
+    if (side) moves.add('side');
+    if (ride) moves.add('ride');
+    if (reverse) moves.add('reverse');
+    if (p.slide) moves.add('slide');
+    if (i % 6 === 0) {
+      log.push([s, p.x, p.y, p.vy, edge, j].map((v) => Math.round(v * 10) / 10));
+      if (log.length > 6) log.shift();
+    }
+    tick(s > 551 ? 1 : 2);
+    if (p.checkpoint === stopAtFlag) break;
+  }
+  held.forEach((k) => hold(k, false));
+  return {
+    mode,
+    ok: w.arrived,
+    cause: p.dead?.type,
+    s: p.d - start,
+    elapsed: w.elapsed,
+    log: w.arrived ? null : log,
+    flag: p.checkpoint,
+    moves: [...moves],
+  };
+}
+function checkBonus() {
+  const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+  const tap = (k) => {
+    key(k, true);
+    key(k, false);
+  };
+  const { d, x } = w.door;
+  const enterRoom = () => {
+    const code = x > 0 ? 'KeyD' : 'KeyA';
+    key(code, true);
+    tap('Space');
+    tick(80);
+    key(code, false);
+    tick(38);
+  };
+  // Reach the entrance from the adjoining causeway. Fall once, then retry from the same arch.
+  p.checkpoint = 1;
+  relocate(d, 0, 0);
+  const deaths = p.deaths;
+  enterRoom();
+  if (!p.bonusRoom) return { error: 'entrance', x: p.x, d: p.d, mode };
+  key('KeyD', true);
+  tick(197);
+  key('KeyD', false);
+  if (mode !== 'death') return { error: 'pit', mode, d: p.d };
+  dying(1.6);
+  if (p.deaths !== deaths || p.d !== d || p.checkpoint !== 1) return { error: 'exit' };
+  enterRoom();
+  const floors = w.routes.filter((f) => f.start < start - 20);
+  for (let i = 0; i < 1370 && p.bonusRoom && mode === 'play'; i++) {
+    const j = floors.findIndex((f) => f.end >= p.d),
+      f = floors[j],
+      next = floors[j + 1];
+    const beat = next?.phase ? w.time % 8.2 : 0;
+    let hold = beat > 2.42 && beat < 7.88 && f.end - p.d < 2.1 && f.end - p.d > 1.31;
+    key('KeyD', !hold);
+    if (p.ground && !hold && next && f.end - p.d < 1.04) tap('Space');
+    if (!p.cool) tap('KeyX');
+    tick(2);
+  }
+  key('KeyD', false);
+  return { ok: p.bonus && p.d === d && !p.bonusRoom && p.deaths === deaths, mode, d: p.d, at: p.d - vault, y: p.y };
+}
+function checkChests() {
+  const tap = (code) => {
+    for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code }));
+  };
+  tap('KeyC');
+  tick(6);
+  tap('Space');
+  tick(1);
+  const boost = p.vy;
+  tick(18);
+  tap('KeyZ');
+  tick(1);
+  const kick = p.dive;
+  tick(142);
+  const boxes = w.items.filter((a) => a.type === 'chest');
+  for (const a of boxes) {
+    relocate(a.d, a.x, a.y);
+    p.cool = p.actionCooldown = 0;
+    if (a.kind === 'iron') {
+      tap('KeyX');
+      tick(1);
+      if (a.taken) return { error: 'steel' };
+      tap('Space');
+      tick(24);
+      tap('KeyC');
+      tick(24);
+    } else {
+      tap('KeyX');
+      tick(2);
+    }
+    if (a.kind === 'fuse') {
+      if (!a.timer || a.taken) return { error: 'timer' };
+      relocate(a.d + 3, 0, 0);
+      tick(378);
+    }
+    if (a.kind === 'spring' && p.vy < 14) return { error: 'spring' };
+    if (!a.taken) return { error: a.kind, d: p.d, x: p.x, mode };
+  }
+  return { ok: p.boxes === 9 && boost > 11 && kick > 0.3 && w.revealed, boost, kick, boxes: p.boxes };
+}
+
+function checkOpponents() {
+  // Exercise every enemy's own update and collision handler at contact distance.
+  const species = new Set();
+  w.arrived = true;
+  for (const a of w.items.filter((item) => item.type === 'enemy')) {
+    if (species.has(a.species)) continue;
+    a.update(0);
+    Object.assign(p, { x: a.x, d: a.d, y: a.y + 0.381, spin: 0.3, vy: 0, vd: 0, vx: 0, ground: false });
+    interact(p.y, 0);
+    if (!a.taken || mode !== 'play') throw Error('Enemy contact ' + a.species + ' ' + mode + ' ' + p.dead?.type);
+    species.add(a.species);
+  }
+  return [...species];
+}
+function checkCollection() {
+  // Isolated fixture for the very last objective, after the unassisted game and save tests.
+  for (let id = 1; id <= 5; id++) {
+    Object.assign(records[id], { relics: 7, allBoxes: true, bonus: true, perfect: true, boxes: 9 });
+    const [g, s, b] = limits[id];
+    if (medal(id, g) !== 3 || medal(id, s) !== 2 || medal(id, b) !== 1 || medal(id, b + 0.1) !== 0)
+      throw Error('medal threshold');
+  }
+  delete records[6];
+  if (completion(records) !== 96 || !suits(records).every(Boolean)) throw Error('progress before Aurax');
+  enter(6, true);
+  complete();
+  winningTime = 3.54;
+  display(0.03);
+  if (!w.mastered || w.keyOrbit?.length !== 5 || completion(records) !== 100) throw Error('Mastery');
+  mode = 'play';
+  enter(0);
+  w.finale = undefined;
+  const seen = new Set();
+  for (let i = 0; i < 4; i++) {
+    cycleSuit();
+    display(0.016);
+    seen.add(suit);
+  }
+  return seen.size;
 }

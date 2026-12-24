@@ -1,3 +1,5 @@
+import { start, vault, travelState, travelTick, follow, vaultName } from './trails.js';
+import { openChest, medal, medalNames, completion, limits, suits, outfits, unlocks } from './treasure.js';
 import { arena } from './aurax.js';
 import { trapContact } from './heights.js';
 import { initSound, soundscape, pulseSound, effect, toggle } from './audio.js';
@@ -24,7 +26,7 @@ import {
   hoop,
 } from './art.js';
 import { raccoon } from './rocco.js';
-import { stage, plaza, names } from './world.js';
+import { stage, plaza, names, sunKey } from './world.js';
 import { $, logo, stats, relicCount } from './ui.js';
 
 import { particles } from './fx.js';
@@ -70,12 +72,24 @@ try {
         best: r.best,
         total: r.total,
         perfect: r.perfect === true,
+        allBoxes: !!r.allBoxes,
+        bonus: !!r.bonus,
+        boxes: r.boxes | 0,
+        trial: Number.isFinite(r.trial) && r.trial > 0 ? r.trial : null,
+        version: r.version,
+        legacy: r.legacy || null,
         deaths: Math.max(0, r.deaths | 0),
         relics: (r.relics | 0) & 7,
         time: Number.isFinite(r.time) ? r.time : null,
       };
   }
 } catch {}
+let suit = 0;
+try {
+  suit = Number(localStorage.getItem('rocco-suit')) || 0;
+  if (!suits(records)[suit]) suit = 0;
+} catch {}
+let impact = 0;
 const hero = raccoon(scene),
   shade = shadow(scene, 0, 0.16, 0, 1.71, 1.14);
 const landing = hoop(scene, lit(0xffdf62), 0, 0, 0, 0.427, 0.022);
@@ -107,22 +121,33 @@ function clearKeys() {
   keys.clear();
   jumpBuffer = spinBuffer = 0;
 }
-let coronation = false;
+let coronation = false,
+  hasIntro = false;
 const keysFound = () => [1, 2, 3, 4, 5].filter((id) => records[id]?.won).length;
 const saveSlot = (id) => 'rocco2-flag-' + id;
 function saveFlag() {
-  if (!p.checkpoint || w.boss) return;
+  if (!p.checkpoint || w.boss || w.trial || p.bonusRoom) return;
   try {
     const taken = w.items.flatMap((a, i) => (a.taken ? [i] : []));
     localStorage.setItem(
       saveSlot(w.id),
-      JSON.stringify({ checkpoint: p.checkpoint, taken, deaths: p.deaths, damage: p.damage, time: w.time }),
+      JSON.stringify({
+        version: 4,
+        bonus: p.bonus,
+        elapsed: w.elapsed,
+        checkpoint: p.checkpoint,
+        taken,
+        deaths: p.deaths,
+        damage: p.damage,
+        time: w.time,
+      }),
     );
   } catch {}
 }
 function loadFlag() {
   try {
     const r = JSON.parse(localStorage.getItem(saveSlot(w.id)));
+    if (r && r.version !== 4 && Number.isInteger(r.checkpoint) && r.checkpoint > 0) r.checkpoint += 2;
     if (
       !r ||
       !w.flags[r.checkpoint - 1] ||
@@ -135,6 +160,9 @@ function loadFlag() {
     p.damage = !!r.damage;
     p.deaths = max(0, r.deaths | 0);
     w.time = r.time;
+    w.elapsed = r.elapsed || r.time;
+    p.bonus = !!r.bonus;
+    w.arrived = p.checkpoint > 2;
     const at = w.flags[p.checkpoint - 1];
     p.x = at.x;
     p.y = at.y;
@@ -142,8 +170,13 @@ function loadFlag() {
     for (const f of w.flags.slice(0, p.checkpoint)) f.activate();
     for (const i of new Set(r.taken)) {
       const a = w.items[i];
-      if (!a || !Number.isInteger(i) || !['coin', 'enemy', 'barrel', 'relic'].includes(a.type)) continue;
+      if (!a || !Number.isInteger(i) || !['coin', 'enemy', 'barrel', 'relic', 'chest'].includes(a.type)) continue;
       a.taken = true;
+      if (a.type === 'chest') {
+        p.boxes++;
+        p.coins += a.value;
+        if (a.kind === 'switch') w.revealed = true;
+      }
       if (a.type === 'coin') p.coins++;
       if (a.type === 'barrel') p.coins += 3;
       if (a.number) p.relics |= 1 << (a.number - 1);
@@ -156,13 +189,15 @@ function loadFlag() {
     notify('Verder bij vlag ' + p.checkpoint + ' · Pauzeer om opnieuw te beginnen', 2.76);
   } catch {}
 }
-function enter(id, restart = false) {
+function enter(id, restart = false, trial = false) {
   if (w) release(w.root);
   clearKeys();
   resetSeed(984 + id);
   soundscape(id);
   w = {
     scene,
+    trial,
+    elapsed: 0,
     camera,
     root: group(scene),
     id,
@@ -204,6 +239,11 @@ function enter(id, restart = false) {
     squash: 0,
     hurt: 0,
     deaths: 0,
+    boxes: 0,
+    slide: 0,
+    slam: false,
+    brake: 0,
+    bump: 0,
     coins: 0,
     checkpoint: 0,
     relics: 0,
@@ -212,6 +252,7 @@ function enter(id, restart = false) {
     damage: false,
     yaw: id ? PI : 0,
   };
+  impact = 0;
   camX = camY = camD = shake = toastTime = 0;
   walked = false;
   $('#toast').style.opacity = 0;
@@ -238,8 +279,10 @@ function enter(id, restart = false) {
     arena(w, p, phase, hit, complete, saveFight);
   } else {
     course(w);
-    p.floor = w.floors[0];
-    if (restart) {
+    p.d = camD = start;
+    p.floor = w.routes[0];
+    if (trial) notify('Tijdrit • R voor herstart', 2.2);
+    else if (restart) {
       try {
         localStorage.removeItem(saveSlot(id));
       } catch {}
@@ -247,18 +290,26 @@ function enter(id, restart = false) {
     updateCourse(0);
   }
   prune(w.root);
+  $('#runTime').hidden = !trial;
+  $('#runTime').textContent = '0.00';
+  $('#dress').hidden = true;
+  $('#logo').classList.toggle('intro', !id && !w.finale && !hasIntro);
+  w.intro = !id && !hasIntro;
+  hasIntro = true;
   $('#cycle').hidden = id !== 5;
   $('#boss').hidden = $('#tactic').hidden = !w.boss;
   $('#skip').hidden = true;
   $('#track').hidden = !id || w.boss;
   $('#track').innerHTML =
     '<div id="fill"></div><span id="warning" hidden></span>' +
-    w.flags.map((f) => '<i style="left:' + (f.d / w.goal) * 100 + '%"></i>').join('');
+    w.flags.map((f) => '<i style="left:' + ((f.d - start) / (w.goal - start)) * 100 + '%"></i>').join('');
   $('#stats').classList.toggle('hub', !id);
   stats(w, p, records);
   $('#hint').style.opacity = id ? 0 : 1;
   $('#logo').classList.toggle('hide', !!id);
-  $('#heading').innerHTML = id ? '<small>LEVEL  0' + id + '</small>' + names[id] : '';
+  $('#heading').innerHTML = id
+    ? '<small>LEVEL  0' + id + '</small>' + names[id] + (w.trial ? '<small>TIJDRIT</small>' : '')
+    : '';
   $('#heading').style.opacity = id && !w.boss && !p.checkpoint ? 1 : 0;
   $('#dialog').hidden = true;
   if (!id && (coronation || w.open)) {
@@ -271,14 +322,14 @@ function enter(id, restart = false) {
     if (w.finale === undefined) notify(records[6]?.won ? 'Aurax is verslagen!' : 'De poort van Aurax is open!', 2.5);
   }
 }
-function transition(id, restart = false) {
+function transition(id, restart = false, trial = false) {
   if (mode === 'change') return;
   mode = 'change';
   clearKeys();
   $('#dialog').hidden = true;
   $('#veil').style.opacity = 1;
   setTimeout(() => {
-    enter(id, restart);
+    enter(id, restart, trial);
     display(0);
     $('#veil').style.opacity = 0;
     mode = 'play';
@@ -303,6 +354,15 @@ function respawn() {
   $('#toast').style.opacity = 0;
   Object.assign(p, {
     dead: null,
+    slide: 0,
+    slam: false,
+    dive: 0,
+    boost: 0,
+    actionCooldown: 0,
+    dived: false,
+    near: 0,
+    bump: 0,
+    brake: 0,
     vx: 0,
     vd: 0,
     vy: 0,
@@ -314,6 +374,12 @@ function respawn() {
     coyote: 0.12,
     yaw: PI,
   });
+  w.pursuit = null;
+  for (const a of w.items) a.alerted = false;
+  if (p.bonusRoom) {
+    leaveVault(false);
+    return;
+  }
   if (w.boss) w.fight.reset();
   else {
     const at = w.flags[p.checkpoint - 1];
@@ -332,7 +398,8 @@ function respawn() {
       c.g.scale.setScalar(1);
     }
     p.x = at?.x || 0;
-    p.d = at?.d || 0;
+    p.d = at?.d ?? start;
+    w.arrived = p.d >= 0;
     p.y = at?.y || 0;
     p.floor = w.floors.find((f) => under(f));
     updateCourse(0);
@@ -349,18 +416,22 @@ const seen = new Set();
 function hit(type = 'enemy') {
   if (mode !== 'play') return;
   mode = 'death';
-  p.damage = true;
-  p.deaths++;
+  if (!p.bonusRoom) {
+    p.damage = true;
+    p.deaths++;
+    if (w.trial) w.elapsed += 3;
+  }
   p.dead = { type, time: 0, skip: seen.has(type), x: p.x, y: Math.max(p.y, (p.floor?.y || 0) - 0.373), d: p.d };
+  p.slam = false;
+  p.slide = 0;
+  p.dive = 0;
   p.spin = p.flip = p.vx = p.vd = 0;
   clearKeys();
   shake = 0.087;
   $('#skip').hidden = !p.dead.skip;
   $('#tactic').hidden = true;
   $('#toast').style.opacity = 0;
-  effect(
-    { sea: 'water', pit: 'fall', wind: 'fall', electric: 'thunder', fire: 'burn', lava: 'burn' }[type] || 'hit',
-  );
+  effect('death-' + type);
   soundscape(8);
   if (w.boss) saveFight(w.fight.state.phase);
   else saveFlag();
@@ -403,15 +474,32 @@ function complete() {
   p.vx = p.vd = p.vy = p.flip = p.spin = p.hurt = 0;
   p.ground = true;
   const r = records[w.id] || {};
+  const old = completion(records);
+  const duration = w.boss ? w.time : w.elapsed;
   records[w.id] = {
     won: true,
     best: max(r.best || 0, p.coins),
     perfect: r.perfect || !p.damage,
     deaths: min(r.deaths ?? Infinity, p.deaths),
     total: w.total,
-    time: min(r.time || Infinity, w.time),
+    version: 4,
+    legacy: r.legacy || (r.version !== 4 ? r.time : null),
+    time: min((r.version === 4 && r.time) || Infinity, duration),
+    trial: w.trial ? min(r.trial || Infinity, duration) : r.trial,
+    bonus: !!(r.bonus || p.bonus),
+    boxes: max(r.boxes || 0, p.boxes),
+    allBoxes: !!(r.allBoxes || p.boxes === w.boxTotal),
     relics: (r.relics || 0) | p.relics,
   };
+  w.mastered = old < 100 && completion(records) === 100;
+  if (w.mastered) {
+    w.keyOrbit = Array.from({ length: 5 }, () => {
+      const k = group(w.root);
+      sunKey(k);
+      return k;
+    });
+    coronation = true;
+  }
   if (
     !w.boss &&
     !r.won &&
@@ -419,7 +507,7 @@ function complete() {
   )
     coronation = true;
   try {
-    localStorage.removeItem(saveSlot(w.id));
+    if (!w.trial) localStorage.removeItem(saveSlot(w.id));
     localStorage.setItem(saveName, JSON.stringify(records));
   } catch {}
   for (let i = 0; i < 3; i++) burst(p.x + i - 1, p.y + 1.6, p.d, 19, [gold, 0x1afabb, 0xff433a, lemon], 0.127, 1.54);
@@ -432,7 +520,60 @@ function findRelic(a) {
   notify(a.type === 'barrel' ? 'Geheime schat!  ◆ + 3 munten' : 'Zonnerelict gevonden!', 1.58);
   stats(w, p, records);
 }
+function relocate(d, x, y) {
+  Object.assign(p, {
+    d,
+    x,
+    y,
+    vx: 0,
+    vd: 0,
+    vy: 0,
+    ground: true,
+    coyote: 0.12,
+    slide: 0,
+    slam: false,
+    brake: 0,
+    bump: 0,
+    spin: 0,
+    flip: 0,
+  });
+  p.floor = w.floors.find((f) => under(f));
+  camX = x * 0.61;
+  camD = d;
+  camY = y;
+  burst(x, y + 1, d, 21, yellows);
+  effect('secret');
+}
+function leaveVault(won) {
+  p.bonusRoom = false;
+  if (won) p.bonus = true;
+  relocate(w.door.d, 0, 0);
+  notify(won ? 'Bonusschat gevonden!' : 'Terug bij de poort • Probeer gerust opnieuw', 2);
+  soundscape(w.id);
+  saveFlag();
+  stats(w, p, records);
+}
 function interact(lastY, dt) {
+  if (p.bonusRoom) {
+    if (p.d >= vault + 51 && p.ground) {
+      leaveVault(true);
+      return;
+    }
+  } else if (!p.bonus && Math.hypot(p.x - w.door.x, p.d - w.door.d) < 1.02 && p.ground) {
+    p.bonusRoom = true;
+    relocate(vault, 0, 0);
+    notify('Bonus • ' + vaultName(w.id), 2.24);
+    return;
+  }
+  if (!w.arrived && p.d >= -0.28) {
+    w.arrived = true;
+    p.puff = 0;
+    w.time = 0;
+    relocate(0, 0, 0);
+    updateCourse(0);
+    notify('De sleutelroute • Nog vier vlaggen', 1.45);
+    return;
+  }
   const flag = w.flags[p.checkpoint];
   if (flag && p.d >= flag.d - 0.41 && p.ground) {
     p.checkpoint++;
@@ -444,9 +585,25 @@ function interact(lastY, dt) {
   }
   for (const a of w.items) {
     if (a.taken || abs(p.d - a.d) > 9) continue;
+    if (a.type === 'chest') {
+      if (openChest(w, p, a, notify, hit)) {
+        stats(w, p, records);
+        shake = 0.076;
+        impact = 0.034;
+      }
+      if (mode !== 'play') return;
+      continue;
+    }
+    if (a.type === 'beam') {
+      if (abs(p.d - a.d) < 0.416 && abs(p.x - a.x) < a.width + 0.125) {
+        const h = p.y - a.y;
+        if (a.kind === 'jump' ? h < 0.538 : !p.slide && h < 1.663) return hit(a.kind === 'jump' ? 'spike' : 'crush');
+      }
+      continue;
+    }
     if (a.type === 'trap') {
       const danger = trapContact(a, p, dt);
-      if (danger) return hit(danger);
+      if (danger) return hit(a.kind === 'wheel' ? 'wheel' : danger);
       continue;
     }
     if (a.shot && abs(p.x - a.x) < 0.49 && abs(p.d - a.targetD) < 0.496 && p.y - a.y < 1.097 && p.y - a.y > -0.6) {
@@ -487,25 +644,29 @@ function interact(lastY, dt) {
         return hit('fire');
       if (dy < (a.bottom || 0) - 0.716 || dy > top + 0.172) continue;
       const stomp = p.vy < 0 && lastY - a.y >= top - 0.24 && dist < 0.894;
-      if ((p.spin > 0 && dist < 1.623) || stomp) {
+      if (((p.spin > 0 || p.slide || p.slam) && dist < 1.623) || stomp) {
         a.taken = true;
         a.g.visible = false;
         burst(a.x, a.y + 0.57, a.d, 16, foe ? [0xff5523, lemon, 0xffffff] : [gold, 0xb35a34, teal], 0.16);
         shake = 0.058;
-        effect('hit');
+        impact = 0.039;
+        effect(foe ? 'foe-' + (a.species || w.id) : 'wood');
         if (!foe) {
           p.coins += 3;
           stats(w, p, records);
           if (a.number) findRelic(a);
           else notify('+3 munten', 0.779);
         }
-        if (stomp) {
+        if (stomp && !p.slam) {
           p.vy = 8.83;
           p.ground = false;
           p.coyote = 0;
         }
       } else if (dist < (foe ? 0.838 : 0.74)) {
-        if (foe) return hit(a.species === 'shade' || a.species === 'ghost' ? 'magic' : 'enemy');
+        if (foe)
+          return hit(
+            a.species === 'bloom' ? 'plant' : a.species === 'shade' || a.species === 'ghost' ? 'magic' : 'enemy',
+          );
         else {
           const r = 0.745 / max(0.001, dist);
           p.x = a.x + dx * r;
@@ -513,7 +674,7 @@ function interact(lastY, dt) {
         }
       }
     } else if (a.type === 'saw') {
-      if (dist < 1.076 && abs(dz) < 0.482 && dy < 1.487 && dy > -0.71) return hit('spike');
+      if (dist < 1.076 && abs(dz) < 0.482 && dy < 1.487 && dy > -0.71) return hit('saw');
     } else if (abs(dx) < a.width + 0.183 && abs(dz) < 0.703 && dy > -0.667) {
       if (a.type === 'jet' ? a.live && dy < 1.83 : dy < 0.654) return hit(a.type === 'jet' ? 'fire' : 'spike');
     }
@@ -522,11 +683,28 @@ function interact(lastY, dt) {
 function updateCourse(dt) {
   // The palace clock freezes for one second every six seconds. Light gates keep their own beat.
   w.clock = w.id === 5 ? w.time - Math.floor(w.time / 6) - max(0, (w.time % 6) - 5) : w.time;
-  if (w.id === 4) w.storminess = clamp((p.d - 122) / 65, 0, 1) * clamp((264 - p.d) / 26, 0, 1);
+  if (w.id === 4)
+    w.storminess =
+      p.d < 0
+        ? clamp((p.d - start - 361) / 94, 0, 1) * clamp(-p.d / 37, 0, 1)
+        : clamp((p.d - 122) / 65, 0, 1) * clamp((264 - p.d) / 26, 0, 1);
   if (w.id === 5 && !w.told && p.d > 26) {
     w.told = true;
     notify('Zon en maan wisselen • Let op de vijf lichtjes', 2.52);
   }
+  for (const a of w.items)
+    if (a.timer && !a.taken && a.type === 'chest') {
+      const before = Math.ceil(a.timer);
+      a.timer -= dt;
+      if (Math.ceil(a.timer) < before && a.timer > 0) effect('fuse');
+      if (a.timer <= 0) {
+        effect('thunder');
+        openChest(w, p, a, notify, hit);
+        stats(w, p, records);
+        shake = 0.112;
+      }
+    }
+  if (mode !== 'play') return;
   const chase = w.chase;
   if (chase) {
     if (chase.front === null && p.d >= chase.start) {
@@ -565,6 +743,12 @@ function updateCourse(dt) {
     }
   }
   for (const f of w.floors) {
+    if (f.phase) {
+      const on = w.time % 8.2 < 4.1 === (f.phase === 'sun');
+      f.missing = !on;
+      f.g.position.y = f.y - (on ? 0 : 15);
+      f.g.scale.y = on ? 1 : 0.001;
+    }
     if (f.travel) {
       const x = f.base + sin(w.clock * (f.freq || 1.04)) * f.travel;
       if (p.ground && p.floor === f) p.x += x - f.x;
@@ -639,6 +823,10 @@ function updateCourse(dt) {
   }
   for (const a of w.items)
     if (!a.taken && abs(a.d - p.d) < 38) {
+      if (a.d - p.d < 7.8 && a.d > p.d && !a.alerted && ['beam', 'saw', 'trap', 'crusher', 'jet'].includes(a.type)) {
+        effect('warning');
+        a.alerted = true;
+      }
       const before = a.live;
       if (a.update) a.update(a.type === 'trap' && a.kind !== 'bolt' ? w.clock : w.time);
       if (!before && a.live && abs(p.d - a.d) < 9) effect(a.kind === 'bolt' ? 'thunder' : 'gear');
@@ -652,7 +840,12 @@ function under(f, margin = 0) {
 }
 const pressed = (...a) => Number(a.some((k) => keys.has(k)));
 function physics(dt) {
+  if (w.trial && !walked && !keys.size && !jumpBuffer && !spinBuffer && !p.slide) return;
   w.time += dt;
+  w.elapsed += dt;
+  const travel = w.routes ? travelState(w, p) : {};
+  if (w.routes && p.d < 0) travelTick(w, p, dt, hit, notify);
+  if (mode !== 'play') return;
   if (w.id && !w.boss) updateCourse(dt);
   if (mode !== 'play') return;
   if (w.night && !w.moonHint && p.d >= 69 && p.d < 72) {
@@ -666,10 +859,27 @@ function physics(dt) {
   p.spin = max(0, p.spin - dt);
   p.squash = max(0, p.squash - 6 * dt);
   shake = max(0, shake - 0.71 * dt);
-  const x = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft'),
+  let x = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft'),
     d = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown');
-  const speed = (w.id ? 6.96 : 5.12) / max(1, Math.hypot(x, d));
-  if (!walked && (x || d || jumpBuffer || spinBuffer)) {
+  if (travel.side) {
+    d = d || x;
+    x = 0;
+  }
+  if (travel.reverse) x = -x;
+  if (travel.ride) d = 1;
+  for (const k of ['slide', 'dive', 'brake', 'bump', 'near', 'actionCooldown', 'land', 'boost'])
+    p[k] = max(0, (p[k] || 0) - dt);
+  if (p.vd * d < -4 || p.vx * x < -4) p.brake = 0.28;
+  if (p.slide && !x && !d) {
+    x = sin(p.yaw);
+    d = -cos(p.yaw);
+  }
+  if (p.slam) {
+    x = 0;
+    d = 0;
+  }
+  const speed = (p.slide ? 9.12 : pressed('KeyV') ? 3.06 : w.id ? 6.96 : 5.12) / max(1, Math.hypot(x, d));
+  if (!walked && (x || d || jumpBuffer || spinBuffer || p.slide)) {
     walked = true;
     $('#logo').classList.add('hide');
     $('#hint').style.opacity = 0;
@@ -677,7 +887,7 @@ function physics(dt) {
   }
   const accel = 1 - Math.exp(-dt * (p.ground ? 22 : 14));
   p.vx = mix(p.vx, x * speed, accel);
-  p.vd = mix(p.vd, d * speed, accel);
+  p.vd = mix(p.vd, travel.ride ? 10.3 : d * speed, accel);
   if (x || d) {
     const a = Math.atan2(x, -d) - p.yaw;
     p.yaw += Math.atan2(sin(a), cos(a)) * (1 - Math.exp(-dt * 21));
@@ -685,8 +895,13 @@ function physics(dt) {
   if (p.ground) p.coyote = 0.119;
   else p.coyote = max(0, p.coyote - dt);
   if (jumpBuffer > 0 && p.coyote > 0) {
-    p.vy = 10.26;
-    effect('jump');
+    p.vy = p.slide ? 11.98 : 10.26;
+    if (p.slide) {
+      p.boost = 0.72;
+      effect('leap');
+      p.slide = 0;
+    }
+    effect(p.floor?.updraft ? 'gust' : 'jump');
     if (++p.jumps % 3 === 0 && Math.hypot(p.vx, p.vd) > 2.6) p.flip = 0.669;
     p.ground = false;
     p.coyote = jumpBuffer = 0;
@@ -706,6 +921,8 @@ function physics(dt) {
   const lastY = p.y,
     wasOn = p.ground;
   p.vy -= dt * 25.4;
+  if (p.floor?.updraft && !p.slam && p.vy < 0.45 && pressed('Space') && p.d < p.floor.end + 2)
+    p.vy = max(p.vy, -0.642);
   p.y += p.vy * dt;
   p.ground = false;
   if (w.boss) {
@@ -727,13 +944,14 @@ function physics(dt) {
         break;
       }
     if (p.y < max(-1.61, (p.floor?.y || 0) - 3.36)) {
-      return hit(w.hot ? 'lava' : w.night ? 'sea' : w.id === 4 && p.d > 147 ? 'wind' : 'pit');
+      return hit(p.slam ? 'plunge' : w.hot ? 'lava' : w.night ? 'sea' : w.id === 4 && p.d > 147 ? 'wind' : 'pit');
     }
     if (p.ground && p.floor.kind === 'bridge')
       p.x = clamp(p.x, p.floor.x - p.floor.width / 2 + 0.24, p.floor.x + p.floor.width / 2 - 0.24);
   } else {
     p.x = clamp(p.x, -11.43, 11.43);
     p.d = clamp(p.d, -0.59, 10.48);
+    if (abs(p.x) >= 11.42 && x * p.x > 0) p.bump = 0.32;
     const gate = w.gates.find(([id, x, d]) => Math.hypot(p.x - x, p.d - d) < 1.531);
     const limit = 10.21 - 0.049 * p.x * p.x;
     p.d = min(p.d, limit);
@@ -742,6 +960,16 @@ function physics(dt) {
       p.y = y;
       p.ground = true;
     }
+    // A solid pedestal keeps Rocco outside the guardian while leaving the portal paths free.
+    if (abs(abs(p.x) - 5.24) < 0.86 && abs(p.d - 1.66) < 0.937 && p.y < 1.38) {
+      if (abs(abs(p.x) - 5.24) > abs(p.d - 1.66) + 0.083)
+        p.x = Math.sign(p.x) * (5.24 + Math.sign(abs(p.x) - 5.24) * 0.86);
+      else p.d = p.d > 1.66 ? 2.597 : 0.723;
+      p.bump = 0.217;
+    }
+    const shrine = abs(abs(p.x) - 5.24) < 1.36 && p.d < 2.1 ? Math.sign(p.x) : 0;
+    if (shrine && shrine !== w.shrine) notify(shrine < 0 ? 'E • Kleedkamer' : 'E • Trofeeën', 2.24);
+    w.shrine = shrine;
     if (gate) transition(gate[0]);
     else if (!w.open && p.d > 8.6 && abs(p.x - 2.445) < 1.27 && toastTime <= 0)
       notify('Haal de sleutels van Stormtoppen en het Eclipspaleis', 2.3);
@@ -750,15 +978,57 @@ function physics(dt) {
     p.flip = 0;
     if (!wasOn && p.vy < -3.5) {
       p.squash = 1;
-      effect('land');
+      if (
+        p.floor?.start != null &&
+        max(abs(p.x - p.floor.x) - p.floor.width / 2, p.floor.start - p.d, p.d - p.floor.end) > -0.22
+      )
+        p.near = 1.09;
+      p.land = min(0.38, -p.vy * 0.024);
+      if (p.slam) {
+        impact = 0.067;
+        shake = 0.167;
+        effect('slam');
+        burst(p.x, p.y + 0.244, p.d, 27, [gold, creamColor, 0x243049], 0.18, 1.22);
+      } else effect('land');
       burst(p.x, p.y + 0.036, p.d, 6, dust, 0.086, 0.491);
     }
     p.vy = 0;
   }
   if (w.id && !w.boss) interact(lastY, dt);
+  if (mode !== 'play') return;
+  if (p.ground) {
+    p.slam = false;
+    p.dived = false;
+    p.dive = 0;
+  }
   if (p.ground && (x || d) && w.time > (p.puff || 0)) {
     p.puff = w.time + 0.168;
-    burst(p.x, p.y + 0.016, p.d - 0.08, 2, dust, 0.057, 0.27);
+    const floor = p.floor;
+    const material = w.hot
+      ? 'metal'
+      : w.night || ['root', 'ship', 'plank', 'bridge', 'log'].includes(floor?.kind)
+        ? 'woodstep'
+        : w.id === 1
+          ? 'grass'
+          : 'stone';
+    const flakes =
+      travel.ride && w.night
+        ? [0x55ffff, creamColor]
+        : w.hot
+          ? yellows
+          : material === 'grass'
+            ? [0x6ab331, 0xc0e444]
+            : dust;
+    effect(travel.ride && w.night ? 'splash' : material);
+    burst(
+      p.x,
+      p.y + 0.034,
+      p.d - 0.08,
+      p.slide || travel.ride ? 6 : 2,
+      flakes,
+      p.slide ? 0.097 : 0.054,
+      p.slide ? 0.66 : 0.291,
+    );
   }
 }
 const dawn = new T.Color(0xab4162),
@@ -771,7 +1041,23 @@ function display(dt) {
   t += dt;
   const camSpeed = 1 - Math.exp(-dt * 8.9),
     hub = !w.id;
-  pulseSound(w.time, w.chase?.front != null || (w.boss && w.fight.state.phase === 3) || (w.id === 5 && p.d > 203));
+  const distance = hub
+    ? Math.hypot(abs(p.x) - 8.98, 10.628 - p.d)
+    : w.boss
+      ? Math.hypot(p.x, p.d - 4.85)
+      : w.items.reduce(
+          (r, a) =>
+            a.taken || !['jet', 'trap', 'crusher', 'beam', 'saw'].includes(a.type) ? r : min(r, abs(a.d - p.d)),
+          w.night ? abs(p.y) + 1.4 : w.id === 1 ? abs(((p.d - start + 15) % 30) - 15) : 10,
+        );
+  pulseSound(
+    w.time,
+    w.hunter?.visible ||
+      w.chase?.front != null ||
+      (w.boss && w.fight.state.phase === 3) ||
+      (w.id === 5 && p.d > 203),
+    distance,
+  );
   camX = mix(camX, p.x * (hub ? 0.742 : 0.617), camSpeed);
   camY = mix(camY, hub ? 0 : (p.floor?.y || 0) + clamp((p.y - p.floor?.y) * 0.156, 0, 0.391), camSpeed);
   camD = mix(camD, p.d * (hub ? 0.721 : 1), 1 - Math.exp(-dt * 14));
@@ -784,7 +1070,8 @@ function display(dt) {
       ? 15.812 + final * 0.68 - min(4.111, Math.hypot(camX, camD) * 0.47)
       : 8.61 + chase * 0.716 - reveal * 3.13,
     y = hub ? 6.37 + final * 0.373 : 6.44 + 0.418 * chase - 0.276 * climb - reveal * 3.485;
-  const dark = w.id === 1 ? clamp((p.d - 112) / 14, 0, 1) * clamp((w.goal - 4 - p.d) / 14, 0, 1) : 0;
+  const dark =
+    w.id === 1 ? (p.bonusRoom ? 0.88 : clamp((p.d - 112) / 14, 0, 1) * clamp((w.goal - 4 - p.d) / 14, 0, 1)) : 0;
   ambient.intensity = w.night ? 1.31 : 1.94 - 0.753 * dark;
   sun.intensity = w.night ? 1.73 : 2.184 - dark * 0.976;
   rim.intensity = w.night ? 1.92 : 1.344;
@@ -798,7 +1085,8 @@ function display(dt) {
     rim.color.set(0xffefb5).lerp(torchColor, dark);
   }
   if (!hub && !w.boss) {
-    $('#fill').style.transform = 'scaleX(' + clamp(p.d / w.goal, 0, 1) + ')';
+    $('#fill').style.transform =
+      'scaleX(' + clamp(((p.bonusRoom ? w.door.d : p.d) - start) / (w.goal - start), 0, 1) + ')';
     const front = w.chase?.front;
     const warning = $('#warning');
     warning.hidden = front == null || p.d >= w.goal - 7 || (toastTime > 0 && p.d - front > 5.4);
@@ -866,9 +1154,22 @@ function display(dt) {
       w.scene.fog.color.set(0x3e3063).lerp(dawn, lightPhase);
     }
     if (w.boss) {
+      if (!win) {
+        const { phase, change } = w.fight.state;
+        const flash = max(0, 1 - (w.time - change) / 1.69);
+        ambient.intensity = 1.72 - 0.11 * phase + flash;
+        rim.color.set([0, 0xffd758, 0x44faff, 0xff2263][phase]);
+        rim.intensity = 1.58 + 0.42 * phase + flash;
+        w.scene.fog.color.set([0, 0x923458, 0x32527c, 0x561d54][phase]);
+      }
       const end = win ? clamp(winningTime / 1.76, 0, 1) : 0;
       camera.position.set(camX * 0.477 * (1 - end), mix(12.991, 3.519, end), mix(15.68, 6.661 - camD, end));
       camera.rotation.set(mix(-0.668, -0.291, end), 0, 0, 'YXZ');
+      if (win) {
+        const arc = sin(end * PI) * 2.71;
+        camera.position.x += arc;
+        camera.rotation.y = (0.264 * arc) / 2.71;
+      }
     }
   }
   if (!hub && !w.boss && !win) {
@@ -877,9 +1178,39 @@ function display(dt) {
     camera.position.x += pan * 4.21;
     camera.rotation.y += pan * 0.381;
   }
+  if (w.routes && !win) follow(w, p, camD, camY, camX);
+  if (w.intro && !walked && mode === 'play') {
+    const close = 1 - clamp((w.time - 1) / 1.44, 0, 1);
+    camera.position.set(1.33 * close, 6.37 - 4 * close, 15.812 - 9.17 * close);
+    camera.rotation.x = -0.214 + 0.14 * close;
+  }
+  w.focus = p.d;
   sun.target.position.set(0, 0, -Math.round((camD + (hub ? 3 : 6)) * 16) / 16);
   sun.position.copy(sun.target.position).add(V(-9, 15, 7));
 
+  if (win && w.keyOrbit) {
+    const u = clamp(winningTime / 2.63, 0, 1);
+    w.keyOrbit.forEach((k, i) => {
+      const a = i * PI * 0.4 + u * PI * 2 + winningTime * 0.37;
+      k.scale.setScalar(0.451 * u);
+      k.position.set(p.x + sin(a) * (4.1 - 2.37 * u), p.y + 2.42 + cos(a) * 1.13, p.d * -1 - 0.89);
+      k.rotation.y = sin(a) * 0.482;
+      k.rotation.z = -a;
+    });
+  }
+  if (win && w.mastered && winningTime >= (w.confetti || 0)) {
+    w.confetti = winningTime + 0.129;
+    const a = winningTime * 6;
+    burst(
+      p.x + sin(a) * 2.22,
+      p.y + 2.416 + cos(a * 3),
+      p.d + cos(a) * 1.6,
+      14,
+      [gold, lemon, 0x3cfff2, 0xff5d7a],
+      0.172,
+      1.9,
+    );
+  }
   if (win) {
     const a = -p.yaw;
     p.yaw += Math.atan2(sin(a), cos(a)) * (1 - Math.exp(-dt * 9));
@@ -899,8 +1230,17 @@ function display(dt) {
   );
   hero.actor.rotation.set(0, p.yaw, 0);
   hero.actor.scale.setScalar(1);
+  const target = w.items.find(
+    (a) =>
+      !a.taken && (a.type === 'chest' || a.type === 'enemy' || a.type === 'relic') && a.d > p.d && a.d - p.d < 5,
+  );
   hero.pose(t, dt, min(1, Math.hypot(p.vx, p.vd) / 6), p.vy, p.ground, p.spin, p.squash, p.hurt, win || !!final, {
     id: w.id,
+    player: p,
+    suit,
+    mastered: w.mastered,
+    focus: target ? (p.x - target.x) * 0.5 : 0,
+    intro: w.intro && !walked ? w.time : 99,
     dead: p.dead,
     alert:
       win || p.dead
@@ -940,73 +1280,165 @@ function display(dt) {
   }
   if (!hub) {
     // Avoid submitting distant set pieces hidden by the atmospheric fog.
+    const backward = w.id === 1 && p.d >= start + 364 && p.d < start + 471;
     for (const obj of w.root.children) {
       if (obj.userData.range !== undefined) {
         const ahead = obj.userData.range - camD;
-        obj.visible = ahead >= (obj.userData.near ?? -13) && ahead <= (obj.userData.far ?? 34);
+        obj.visible = ahead >= (backward ? -42 : (obj.userData.near ?? -13)) && ahead <= (obj.userData.far ?? 34);
       }
     }
     for (const a of w.items) {
       if (a.g) a.g.visible = !a.taken && a.d - camD < 32 && a.d - camD > (a.type === 'crusher' ? -1.35 : -6);
     }
   }
+  if (w.trial) $('#runTime').textContent = w.elapsed.toFixed(2) + ' s';
   renderer.render(scene, camera);
+  performanceHud(frameInterval || dt);
+}
+
+let frameCost = 0,
+  frameCount = 0,
+  frameInterval = 0;
+function performanceHud(dt) {
+  const out = $('#perf');
+  if (out.hidden || !dt) return;
+  frameCost += dt;
+  frameCount++;
+  if (frameCost < 0.38 && out.textContent) return;
+  const info = renderer.info,
+    ms = (frameCost * 1000) / frameCount;
+  const heap = performance.memory ? '  ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB JS' : '';
+  out.textContent =
+    Math.round(1000 / ms) +
+    ' fps   ' +
+    ms.toFixed(1) +
+    ' ms   ×' +
+    renderer.getPixelRatio().toFixed(2) +
+    '\n' +
+    info.render.calls +
+    ' draws   ' +
+    info.render.triangles +
+    ' tris\n' +
+    info.memory.geometries +
+    ' geo   ' +
+    info.memory.textures +
+    ' tex' +
+    heap;
+  frameCost = frameCount = 0;
+}
+function cycleSuit() {
+  const available = suits(records);
+  do {
+    suit = (suit + 1) % outfits.length;
+  } while (!available[suit]);
+  try {
+    localStorage.setItem('rocco-suit', String(suit));
+  } catch {}
+  $('#dress').textContent = 'O  ·  ' + outfits[suit] + '  ›';
+  if (mode === 'paused') display(0.016);
+  else
+    notify(available.filter(Boolean).length > 1 ? outfits[suit] : 'Win een bonuskamer voor je eerste outfit', 1.72);
+}
+function recordTable() {
+  return (
+    '<table><tr><th>Wereld</th><td>Munten</td><td>◆</td><td>Kisten</td><td>Tijdrit</td></tr>' +
+    [1, 2, 3, 4, 5]
+      .map((i) => {
+        const r = records[i];
+        return (
+          '<tr><th>' +
+          (r?.perfect ? '★ ' : '') +
+          names[i] +
+          (r?.bonus ? ' ✦' : '') +
+          '</th>' +
+          (r
+            ? '<td>' +
+              r.best +
+              '/' +
+              r.total +
+              '</td><td>' +
+              relicCount(r.relics) +
+              '</td><td>' +
+              (r.boxes || 0) +
+              '/9</td><td>' +
+              (r.trial ? r.trial.toFixed(1) + 's ' + medalNames[medal(i, r.trial)] : '—') +
+              '</td>'
+            : '<td colspan="4">—</td>') +
+          '</tr>'
+        );
+      })
+      .join('') +
+    '</table><strong>' +
+    completion(records) +
+    '% · ' +
+    (records[6]?.won ? 'Aurax verslagen' : w.open ? 'Aurax wacht' : 'Haal sleutel 4 en 5 voor Aurax') +
+    '</strong><br>★ Foutloos · ✦ Bonus · O Outfit<br>' +
+    (unlocks[suits(records).indexOf(false)]?.replace(/^/, 'Volgende outfit · ') || 'Alle outfits vrijgespeeld')
+  );
 }
 function dialog(win) {
   clearKeys();
   mode = win ? 'won' : 'paused';
-  const all = keysFound() === 5;
+  const r = records[w.id],
+    boss = w.boss;
   $('#mix').hidden = win;
   $('#trophy').hidden = !win;
-  $('#badge').textContent = win ? keysFound() + ' VAN 5 SLEUTELS' : names[w.id].toUpperCase();
-  $('h1').textContent = win ? (all ? 'Schat compleet!' : 'Sleutel binnen!') : 'Pauze';
-  if (win && w.boss) $('h1').textContent = 'Aurax verslagen!';
-  const r = records[w.id];
-  $('#desc').innerHTML = win
-    ? (w.boss
+  $('#badge').textContent = win ? names[w.id] + '  •  ' + completion(records) + '%' : names[w.id].toUpperCase();
+  $('h1').textContent = !win
+    ? 'Pauze'
+    : w.mastered
+      ? 'Zonnekampioen!'
+      : boss
+        ? 'Aurax verslagen!'
+        : w.trial
+          ? 'Tijdrit • ' + medalNames[medal(w.id, w.elapsed)]
+          : 'Sleutel binnen!';
+  const controls =
+    '<b>WASD</b> lopen · <b>Spatie</b> springen · <b>X</b> draaien<br><b>C</b> glijden of grondaanval · <b>Z</b> luchttrap';
+  const goals = limits[w.id];
+  const targets = w.routes
+    ? '<br>Goud ' + goals[0] + ' s  ·  Zilver ' + goals[1] + ' s  ·  Brons ' + goals[2] + ' s'
+    : '';
+  if (win) {
+    $('#desc').innerHTML =
+      (boss
         ? 'Het zonlicht is terug!'
-        : names[w.id] +
-          ' · <b>' +
-          p.coins +
+        : p.coins +
           ' / ' +
           w.total +
-          ' munten</b><br>' +
+          ' munten · ' +
           relicCount(p.relics) +
-          ' / 3 zonnerelicten · Record ' +
-          r.best +
-          ' munten') +
+          ' / 3 relicten<br>' +
+          p.boxes +
+          ' / ' +
+          w.boxTotal +
+          ' kisten' +
+          (p.bonus ? ' · ✦ Bonus' : '')) +
       '<br>' +
-      (p.deaths ? 'Gevallen ' + p.deaths + '×' : '★ Foutloos! Gouden ster verdiend') +
+      (p.deaths ? p.deaths + '× gevallen' : '★ Foutloos!') +
+      ' · ' +
+      (boss ? w.time : w.elapsed).toFixed(2) +
+      ' s<br><strong>Record ' +
+      (w.trial ? r.trial : r.time).toFixed(2) +
+      ' s</strong>' +
+      (w.trial ? targets : '') +
+      (w.mastered ? '<br><b>Alle 31 doelen behaald!</b>' : '');
+  } else {
+    $('#desc').innerHTML =
+      controls +
       '<br>' +
-      w.time.toFixed(1) +
-      ' s · Beste tijd ' +
-      r.time.toFixed(1) +
-      ' s'
-    : '<b>WASD of pijltjes</b> lopen · <b>Spatie</b> springen<br><b>X</b> draaiaanval · <b>M</b> muziek<br>' +
-      (w.id
-        ? w.boss
-          ? 'Versla Aurax in drie fases. Elke fase is een checkpoint.'
-          : 'Eén treffer is fataal. Draai of spring op vijanden.'
-        : '<table>' +
-          [1, 2, 3, 4, 5, 6]
-            .map((n) => {
-              const row = records[n];
-              return (
-                '<tr><th>' +
-                names[n] +
-                '</th><td>' +
-                (row
-                  ? (row.perfect ? '★ ' : '') +
-                    (n === 6 ? 'Gewonnen' : row.best + '/' + row.total + ' · ' + relicCount(row.relics) + ' ◆')
-                  : '—') +
-                '</td><td>' +
-                (row?.time ? row.time.toFixed(1) + ' s' : '') +
-                '</td></tr>'
-              );
-            })
-            .join('') +
-          '</table>Haal sleutels 4 en 5 om Aurax te bereiken.');
-  $('#again').textContent = w.boss ? 'Gevecht herstarten' : 'Opnieuw spelen';
+      (!w.id
+        ? recordTable()
+        : boss
+          ? 'Ontwijk Aurax en volg de aanwijzingen.'
+          : w.trial
+            ? 'R herstart · +3 s per dood' + targets
+            : 'C + Spatie • Hoge sprong · V wandelen' + (r?.won ? targets : ''));
+  }
+  $('#trial').hidden = !(w.routes && r?.won && !w.trial);
+  $('#dress').hidden = !!w.id;
+  $('#dress').textContent = 'O  ·  ' + outfits[suit] + '  ›';
+  $('#again').textContent = boss ? 'Gevecht herstarten' : w.trial ? 'Herstart tijdrit' : 'Opnieuw spelen';
   $('#primary').textContent = win ? 'Naar Zonneplein' : 'Verder spelen';
   $('#again').hidden = !w.id;
   $('#home').hidden = !w.id || win;
@@ -1027,7 +1459,9 @@ function pause() {
 }
 $('#pause').onclick = pause;
 $('#primary').onclick = resume;
-$('#again').onclick = () => transition(w.id, true);
+$('#again').onclick = () => transition(w.id, true, w.trial);
+$('#trial').onclick = () => transition(w.id, true, true);
+$('#dress').onclick = cycleSuit;
 $('#home').onclick = () => transition(0);
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || !w) return;
@@ -1039,6 +1473,23 @@ window.addEventListener('keydown', (e) => {
     return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
+  if (e.code === 'F3') {
+    e.preventDefault();
+    $('#perf').hidden = !$('#perf').hidden;
+    return;
+  }
+  if (w.trial && e.code === 'KeyR') {
+    transition(w.id, true, true);
+    return;
+  }
+  if (!w.id && e.code === 'KeyO' && mode !== 'change') {
+    cycleSuit();
+    return;
+  }
+  if (e.code === 'KeyT' && w.routes && records[w.id]?.won) {
+    transition(w.id, true, true);
+    return;
+  }
   if (e.code === 'KeyM') {
     toggle();
     return;
@@ -1055,6 +1506,36 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' || e.code === 'Space') resume();
     return;
   }
+  if (w.shrine && e.code === 'KeyE') {
+    w.salute = 1;
+    effect('secret');
+    burst(w.shrine * 5.24, 1, 1.52, 18, yellows);
+    if (w.shrine < 0) cycleSuit();
+    else {
+      dialog(false);
+      $('h1').textContent = 'Trofeeën';
+    }
+    return;
+  }
+  if (e.code === 'KeyC' && !p.actionCooldown && !p.slam) {
+    p.actionCooldown = 0.55;
+    if (p.ground) {
+      p.slide = 0.414;
+      effect('slide');
+    } else {
+      p.slam = true;
+      p.spin = p.flip = p.vx = p.vd = 0;
+      p.vy = -18;
+      effect('plunge');
+    }
+  }
+  if (e.code === 'KeyZ' && !p.ground && !p.dived && !p.slam) {
+    p.dived = true;
+    p.dive = p.spin = 0.37;
+    p.vy = max(1, p.vy * 0.32);
+    p.flip = 0;
+    effect('kick');
+  }
   keys.add(e.code);
   if (e.code === 'Space') jumpBuffer = 0.166;
   if (['KeyX', 'ShiftLeft', 'ShiftRight'].includes(e.code)) spinBuffer = 0.17;
@@ -1067,9 +1548,14 @@ window.addEventListener('blur', () => {
 let last = 0,
   slow = 0;
 function frame(now) {
-  const dt = clamp((now - last) * 0.001, 0, 0.09);
+  frameInterval = (now - last) * 0.001;
+  const dt = clamp(frameInterval, 0, 0.09);
   last = now;
   if (mode === 'paused' || mode === 'won' || mode === 'change') return;
+  if (impact > 0 && mode === 'play' && !w.trial) {
+    impact -= dt;
+    return;
+  }
   if (mode === 'death') {
     dying(dt);
     display(dt);
@@ -1080,14 +1566,21 @@ function frame(now) {
     if (w.finale > 4.42) {
       delete w.finale;
       $('#logo').classList.remove('hide');
-      notify(w.open ? 'De poort van Aurax is open!' : 'Het zonnewiel ontwaakt!', 2.58);
+      notify(
+        completion(records) === 100
+          ? '100% • De tempel van Rocco!'
+          : w.open
+            ? 'De poort van Aurax is open!'
+            : 'Het zonnewiel ontwaakt!',
+        2.58,
+      );
       clearKeys();
     }
   } else if (mode === 'play') {
     const steps = Math.ceil(dt * 120);
     for (let i = 0; i < steps && mode === 'play'; i++) physics(dt / steps);
   }
-  if (mode === 'victory' && (winningTime += dt) > (w.boss ? 7.51 : 3.72)) dialog(true);
+  if (mode === 'victory' && (winningTime += dt) > (w.boss ? 7.51 : w.mastered ? 5.61 : 3.72)) dialog(true);
   display(dt);
   if (dt > 0.022) slow++;
   else slow = max(0, slow - 2);
